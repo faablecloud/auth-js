@@ -106,6 +106,32 @@ describe('sign-out reason on terminal refresh failure', () => {
     expect(await auth.getSignOutReason()).toBeNull()
   })
 
+  // auth's exact body for a disabled tenant (arch/auth/tenant-disable.md).
+  it('a disabled tenant ends the session with account_disabled as the reason', async () => {
+    h.fetchImpl = async () => ({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        status: 403,
+        message: 'This sign-in service is disabled.',
+        error_code: 'account_disabled',
+        error: 'invalid_grant',
+        error_description: 'The Auth tenant is disabled.',
+        details: { disabled_by: 'staff' }
+      })
+    })
+
+    const auth = new FaableAuthClient(config())
+    await (auth as any)._saveSession(fakeSession())
+
+    const result = await (auth as any)._callRefreshToken('refresh')
+    expect(result.session).toBeNull()
+    expect(result.error?.code).toBe('account_disabled')
+    expect(result.error?.status).toBe(403)
+    expect((await auth.getSession()).data.session).toBeNull()
+    expect((await auth.getSignOutReason())?.code).toBe('account_disabled')
+  })
+
   it('a network failure keeps the session and stashes nothing', async () => {
     vi.useFakeTimers()
     h.fetchImpl = async () => {

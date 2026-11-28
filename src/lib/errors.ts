@@ -78,6 +78,11 @@ export type ErrorCode =
   | 'over_sms_send_rate_limit'
   | 'bad_code_verifier'
   | 'user_suspended'
+  // The whole Auth tenant is switched off (403; on /oauth/token with
+  // `error: invalid_grant`): no sign-in, no refresh. A refresh that gets it
+  // ends the session and leaves it as the sign-out reason. Nothing was
+  // deleted: when the tenant is enabled again, signing in works as before.
+  | 'account_disabled'
   // Self-service account (`getCredentials` / `setPassword` / `updateProfile`).
   | 'reauth_required'
   | 'invalid_current_password'
