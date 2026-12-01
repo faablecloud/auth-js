@@ -27,6 +27,7 @@ import {
   RawAuthResponse,
   _mfaChallenge,
   _sessionResponse,
+  canUseS256,
   checkExpiresInTime,
   getCodeChallengeAndMethod,
   isBrowser,
@@ -65,6 +66,7 @@ import {
   JwtClaims,
   LastUsedCookieOptions,
   OAuthResponse,
+  PkceCrypto,
   SessionHintCookieOptions,
   SignInWithOAuthConnection,
   SignupLoginOptions,
@@ -311,10 +313,14 @@ export class FaableAuthClient extends Base {
    * Initiation flow to use when redirecting to /authorize. Always PKCE in a
    * browser — it is what a tenant enforcing OAuth 2.1 accepts, and every
    * other tenant accepts it too, so the app needs no setting to follow its
-   * tenant. `config.flowType` only chooses outside a browser (implicit by
-   * default). Distinct from the callback-side flow, detected from URL params.
+   * tenant. `config.flowType` only chooses outside a browser (PKCE when an
+   * S256 challenge can be made, implicit otherwise). Distinct from the
+   * callback-side flow, detected from URL params.
    */
   protected flowType: AuthFlowType
+
+  /** `config.crypto`: PKCE primitives for a runtime without WebCrypto. */
+  protected pkceCrypto?: PkceCrypto
 
   /** Attribute overrides for the "last used login method" hint cookie. */
   protected lastUsedCookie?: LastUsedCookieOptions
@@ -401,8 +407,13 @@ export class FaableAuthClient extends Base {
 
     // OAuth 2.1 (§447): a browser asks for a code with PKCE even when the app
     // still says `implicit` — so the same build keeps signing in the day its
-    // tenant turns `oauth21_enabled` on.
-    this.flowType = isBrowser() ? 'pkce' : (config.flowType ?? 'implicit')
+    // tenant turns `oauth21_enabled` on. Elsewhere (React Native, Node) PKCE
+    // too whenever an S256 challenge can be made: an implicit request is
+    // refused by those same tenants (auth §593).
+    this.pkceCrypto = config.crypto
+    this.flowType = isBrowser()
+      ? 'pkce'
+      : (config.flowType ?? (canUseS256(config.crypto) ? 'pkce' : 'implicit'))
 
     this.lastUsedCookie = config.lastUsedCookie
     this.sessionHintCookie = config.sessionHintCookie
@@ -485,7 +496,7 @@ export class FaableAuthClient extends Base {
     if (!isBrowser() || !this.detectSessionInUrl) return null
     let code: string | undefined
     try {
-      code = parseParametersFromURL(window?.location.href).code
+      code = parseParametersFromURL(window?.location?.href).code
     } catch {
       return null
     }
@@ -811,7 +822,7 @@ export class FaableAuthClient extends Base {
       }
   > {
     try {
-      const params = parseParametersFromURL(window?.location.href)
+      const params = parseParametersFromURL(window?.location?.href)
       // The auth server appends `?signup=true` to the callback when the login
       // just created a new account (social/OAuth only). Surface it so the app
       // can branch into onboarding; strip it from the URL alongside the tokens.
@@ -958,6 +969,87 @@ export class FaableAuthClient extends Base {
       }
       throw error
     }
+  }
+
+  /**
+   * Finishes a PKCE sign-in that the app drove itself: exchanges the `code`
+   * the tenant sent back for a session, with the verifier this client stored
+   * when it built the `/authorize` URL. Saves the session and emits
+   * `SIGNED_IN`, like the browser callback does on its own.
+   *
+   * The way to sign in outside a browser (React Native, a desktop app): get
+   * the URL with `skipBrowserRedirect: true`, open it in the system browser,
+   * and hand the URL it comes back on to this method. It takes that URL (it
+   * reads `code`, or `error` and `error_description`) or the bare code.
+   *
+   * @example
+   * ```ts
+   * // React Native with expo-web-browser
+   * const redirectTo = 'myapp://callback'
+   * const { data } = await auth.signIn({ redirectTo, skipBrowserRedirect: true })
+   * const result = await WebBrowser.openAuthSessionAsync(data.url!, redirectTo)
+   * if (result.type === 'success') {
+   *   const { error } = await auth.exchangeCodeForSession(result.url)
+   *   if (error) throw error
+   * }
+   * ```
+   * @see {@link https://faable.com/docs/auth/oauth-flows/authorization-code | Authorization Code with PKCE}
+   * @category Sign in
+   */
+  async exchangeCodeForSession(
+    codeOrCallbackUrl: string
+  ): Promise<AuthResponse> {
+    await this.initializePromise
+
+    let code = codeOrCallbackUrl
+    if (/^[a-z][a-z0-9+.-]*:/i.test(codeOrCallbackUrl)) {
+      let params: { [parameter: string]: string }
+      try {
+        params = parseParametersFromURL(codeOrCallbackUrl)
+      } catch {
+        return {
+          data: { session: null, user: null },
+          error: new AuthPKCEGrantCodeExchangeError('Not a callback URL.')
+        }
+      }
+      if (params.error || params.error_description) {
+        return {
+          data: { session: null, user: null },
+          error: new AuthPKCEGrantCodeExchangeError(
+            params.error_description || params.error,
+            {
+              error: params.error || 'unspecified_error',
+              code: params.error_code || 'unspecified_code'
+            }
+          )
+        }
+      }
+      if (!params.code) {
+        return {
+          data: { session: null, user: null },
+          error: new AuthPKCEGrantCodeExchangeError('No code detected.')
+        }
+      }
+      code = params.code
+    }
+
+    return await this.lock._acquireLock(-1, async () => {
+      try {
+        const { data, error } = await this._exchangeCodeForSession(code)
+        if (error) return { data: { session: null, user: null }, error }
+        // `data.user` is the raw token response; the user fetched from /me
+        // is the one on the session.
+        return {
+          data: { session: data.session, user: data.session.user },
+          error: null
+        }
+      } catch (error) {
+        if (isAuthError(error)) {
+          return { data: { session: null, user: null }, error }
+        }
+        throw error
+      }
+    })
   }
 
   private async _exchangeCodeForSession(authCode: string): Promise<
@@ -1292,8 +1384,9 @@ export class FaableAuthClient extends Base {
    * @example
    * ```ts
    * // React Native / Node: drive the refresh loop on focus events yourself
-   * appState.addEventListener('change', state => {
+   * AppState.addEventListener('change', state => {
    *   if (state === 'active') auth.startAutoRefresh()
+   *   else auth.stopAutoRefresh()
    * })
    * ```
    * @see {@link https://faable.com/docs/auth/oauth-flows/refresh-token | Refresh Token}
@@ -1302,6 +1395,27 @@ export class FaableAuthClient extends Base {
   async startAutoRefresh() {
     this._removeVisibilityChangedCallback()
     await this._startAutoRefresh()
+  }
+
+  /**
+   * Stops the background refresh started by {@link startAutoRefresh} (or by
+   * the client itself). Outside a browser call it when the app goes to the
+   * background, and {@link startAutoRefresh} when it comes back; like that
+   * method, it removes the browser's managed visibility callback.
+   *
+   * @example
+   * ```ts
+   * // React Native
+   * AppState.addEventListener('change', state => {
+   *   if (state === 'active') auth.startAutoRefresh()
+   *   else auth.stopAutoRefresh()
+   * })
+   * ```
+   * @category Sessions
+   */
+  async stopAutoRefresh() {
+    this._removeVisibilityChangedCallback()
+    await this._stopAutoRefresh()
   }
 
   /**
@@ -1420,7 +1534,10 @@ export class FaableAuthClient extends Base {
   }
 
   private async _detectFlowType(): Promise<AuthFlowType | null> {
-    const params = parseParametersFromURL(window?.location.href)
+    // React Native has a `window` but no `location`: there is no URL to read,
+    // and parsing `undefined` threw inside initialize() (auth §593).
+    if (!isBrowser() || !window?.location?.href) return null
+    const params = parseParametersFromURL(window.location.href)
 
     const browser = isBrowser()
 
@@ -1461,7 +1578,7 @@ export class FaableAuthClient extends Base {
     // Resolved ONCE and reused below so the exact same string is persisted for
     // the token exchange to replay (RFC 6749 §4.1.3, §305).
     const redirectUri =
-      params.redirectTo || this.redirectUri || window?.location.origin
+      params.redirectTo || this.redirectUri || window?.location?.origin
 
     const authorize_params: Record<string, any> = {
       client_id: this.clientId,
@@ -1488,7 +1605,8 @@ export class FaableAuthClient extends Base {
             redirectUri,
             connection: params.connection,
             connectionId: params.connection_id,
-            link: params.link
+            link: params.link,
+            crypto: this.pkceCrypto
           }
         )
 
@@ -1525,8 +1643,10 @@ export class FaableAuthClient extends Base {
    * promise **never resolves** — the pending navigation owns the page, so a
    * loading state you tie to the `await` stays on until unload instead of
    * flashing back. Pass `skipBrowserRedirect: true` to get `{ data: { url } }`
-   * back and drive the navigation yourself. PKCE is used by default in
-   * browsers, falling back to the implicit flow elsewhere. Prefer
+   * back and drive the navigation yourself. PKCE is used in browsers, and
+   * elsewhere whenever an S256 challenge can be made (`crypto` in the config,
+   * or the platform's WebCrypto); outside a browser, finish the login with
+   * {@link exchangeCodeForSession}. Prefer
    * `connection_id` when known — the backend resolves it without an extra
    * lookup; `connection` (by name) is kept for legacy tenants.
    *
@@ -1707,7 +1827,7 @@ export class FaableAuthClient extends Base {
   }): Promise<AuthResult<null>> {
     const audience = data.audience ?? this.audience
     const redirectUri =
-      data.redirectTo || this.redirectUri || window?.location.origin
+      data.redirectTo || this.redirectUri || window?.location?.origin
     // OAuth 2.1: a code bound by PKCE, not tokens in the redirect URL. Only
     // for a login of our own — with a `state` the login continues an
     // `/authorize` that already set its challenge, and its verifier is the
@@ -1719,7 +1839,7 @@ export class FaableAuthClient extends Base {
             this.storageKey,
             false,
             undefined,
-            { redirectUri }
+            { redirectUri, crypto: this.pkceCrypto }
           )
         : undefined
     const rawAuthResponse = await _post<string>(
@@ -2755,8 +2875,8 @@ export class FaableAuthClient extends Base {
       ...options.queryParams,
       client_id: this.clientId,
       redirect_uri:
-        options.redirectTo || this.redirectUri || window?.location.origin,
-      response_type: resolveResponseType(options, isBrowser()),
+        options.redirectTo || this.redirectUri || window?.location?.origin,
+      response_type: resolveResponseType(options, this.flowType === 'pkce'),
       audience: options.audience ?? this.audience,
       scope: options.scope,
       connection: options.connection,
@@ -2847,7 +2967,7 @@ export class FaableAuthClient extends Base {
     loginMethods?: string | string[]
     queryParams?: { [key: string]: string }
   }): Promise<void> {
-    if (options.response_type !== 'code' || !isBrowser()) {
+    if (options.response_type !== 'code' || this.flowType !== 'pkce') {
       windowHelpers.redirect(this.buildAuthorizeUrl(options))
       return
     }
@@ -2855,14 +2975,18 @@ export class FaableAuthClient extends Base {
     // exact redirect_uri (RFC 6749 §4.1.3); without one it has nothing to
     // exchange with, on any tenant.
     const redirectUri =
-      options.redirectTo || this.redirectUri || window?.location.origin
+      options.redirectTo || this.redirectUri || window?.location?.origin
     const [codeChallenge, codeChallengeMethod] =
       await getCodeChallengeAndMethod(
         this.storage,
         this.storageKey,
         false,
         undefined,
-        { sentState: options.queryParams?.state !== undefined, redirectUri }
+        {
+          sentState: options.queryParams?.state !== undefined,
+          redirectUri,
+          crypto: this.pkceCrypto
+        }
       )
     windowHelpers.redirect(
       this.buildAuthorizeUrl({
@@ -2900,7 +3024,7 @@ export class FaableAuthClient extends Base {
   ) {
     return this.authorize({
       ...options,
-      response_type: isBrowser() ? 'code' : 'token',
+      response_type: this.flowType === 'pkce' ? 'code' : 'token',
       acr_values: 'urn:faable:loa:2',
       // Without this the server may reuse the current single-factor session
       // and hand back exactly the assurance level we are trying to raise.
@@ -2929,7 +3053,7 @@ export class FaableAuthClient extends Base {
     const url: string = await this._getUrlForConnection(
       `${this.domainUrl}/authorize`,
       {
-        response_type: isBrowser() ? 'code' : 'token',
+        response_type: this.flowType === 'pkce' ? 'code' : 'token',
         connection: options.connection,
         connection_id: options.connection_id,
         redirectTo: options.redirectTo,
@@ -2960,7 +3084,7 @@ export class FaableAuthClient extends Base {
 
     // try to open on the browser
     if (isBrowser() && !options.skipBrowserRedirect) {
-      window?.location.assign(url)
+      window?.location?.assign(url)
       // `location.assign()` does not block: the navigation is scheduled but the
       // current tick keeps running. If we resolved here, any loading state a
       // consumer tied to the returned promise would flip back on before the
@@ -4284,7 +4408,7 @@ export class FaableAuthClient extends Base {
     // Never resolves in a browser: the navigation owns the page from here.
     await this._handleConnectionSignIn({
       redirectTo: options.redirectTo,
-      returnTo: options.returnTo ?? window?.location.href,
+      returnTo: options.returnTo ?? window?.location?.href,
       scopes: options.scope,
       audience: options.audience,
       appState: options.appState,

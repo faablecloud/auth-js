@@ -23,8 +23,8 @@ helpers.
 [Quick start](#quick-start) · [Configuration](#configuration) ·
 [Authentication flows](#authentication-flows) ·
 [Error handling](#error-handling) · [Sessions](#sessions-and-state-changes) ·
-[Storage adapters](#storage-adapters) · [Next.js](#nextjs--server-side) ·
-[Support](#support) · [License](#license)
+[Storage adapters](#storage-adapters) · [React Native](#react-native) ·
+[Next.js](#nextjs--server-side) · [Support](#support) · [License](#license)
 
 ## Features
 
@@ -538,6 +538,50 @@ const memoryStorage = {
 
 createClient({ domain, clientId, storage: memoryStorage })
 ```
+
+## React Native
+
+Sign-in runs Authorization Code + PKCE in the system browser, which is what a
+tenant enforcing OAuth 2.1 accepts. Hermes has no `crypto.subtle`, so pass the
+two PKCE primitives from `expo-crypto`, keep the session in `AsyncStorage`, and
+finish the login with `exchangeCodeForSession()`:
+
+```ts
+import { createClient } from '@faable/auth-js'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Crypto from 'expo-crypto'
+import * as WebBrowser from 'expo-web-browser'
+import { AppState } from 'react-native'
+
+export const auth = createClient({
+  domain: '<faableauth_domain>',
+  clientId: '<client_id>',
+  storage: AsyncStorage,
+  crypto: { getRandomValues: Crypto.getRandomValues, digest: Crypto.digest }
+})
+
+export async function signIn() {
+  const redirectTo = 'myapp://callback' // a redirect URI registered on the client
+  const { data, error } = await auth.signIn({
+    redirectTo,
+    skipBrowserRedirect: true
+  })
+  if (error) throw error
+  const result = await WebBrowser.openAuthSessionAsync(data.url!, redirectTo)
+  if (result.type !== 'success') return // cancelled or dismissed
+  const { error: exchangeError } = await auth.exchangeCodeForSession(result.url)
+  if (exchangeError) throw exchangeError
+}
+
+// JS timers stop in the background: refresh only while the app is active.
+AppState.addEventListener('change', state => {
+  if (state === 'active') auth.startAutoRefresh()
+  else auth.stopAutoRefresh()
+})
+```
+
+Without `crypto` (and without WebCrypto) the client falls back to the implicit
+flow, which tenants enforcing OAuth 2.1 refuse.
 
 ## Next.js / server-side
 

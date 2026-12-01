@@ -1,7 +1,7 @@
 import { AuthApiError, AuthMfaRequiredError } from './errors'
 import { JsonResponse } from './fetch'
 import { saveCodeVerifier } from './pkce_storage'
-import { AuthResponse, SupportedStorage, User } from './types'
+import { AuthResponse, PkceCrypto, SupportedStorage, User } from './types'
 
 function dec2hex(dec: number) {
   return ('0' + dec.toString(16)).substr(-2)
@@ -36,25 +36,46 @@ export function decodeBase64URL(value: string): string {
   return base64
 }
 
-export function generatePKCEVerifier() {
-  if (
-    typeof crypto === 'undefined' ||
-    typeof crypto.getRandomValues !== 'function'
-  ) {
+const platformRandom = () =>
+  typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function'
+    ? <T extends Uint8Array | Uint32Array>(array: T): T =>
+        crypto.getRandomValues(array)
+    : null
+
+const platformDigest = () =>
+  typeof crypto !== 'undefined' &&
+  typeof crypto.subtle !== 'undefined' &&
+  typeof crypto.subtle?.digest === 'function'
+    ? (algorithm: 'SHA-256', data: Uint8Array) =>
+        crypto.subtle.digest(algorithm, data as BufferSource)
+    : null
+
+/** Whether an S256 challenge can be made here (with `impl`, or the platform's WebCrypto). */
+export const canUseS256 = (impl?: PkceCrypto) =>
+  !!impl || (!!platformRandom() && !!platformDigest())
+
+export function generatePKCEVerifier(impl?: PkceCrypto) {
+  const getRandomValues = impl
+    ? <T extends Uint8Array | Uint32Array>(a: T) => impl.getRandomValues(a)
+    : platformRandom()
+  if (!getRandomValues) {
     throw new Error(
-      'Web Crypto API is required to generate a PKCE code verifier'
+      'Web Crypto API is required to generate a PKCE code verifier (outside a browser, pass `crypto` to createClient)'
     )
   }
   const verifierLength = 56
   const array = new Uint32Array(verifierLength)
-  crypto.getRandomValues(array)
+  getRandomValues(array)
   return Array.from(array, dec2hex).join('')
 }
 
-async function sha256(randomString: string) {
+async function sha256(
+  randomString: string,
+  digest: (algorithm: 'SHA-256', data: Uint8Array) => Promise<ArrayBuffer>
+) {
   const encoder = new TextEncoder()
   const encodedData = encoder.encode(randomString)
-  const hash = await crypto.subtle.digest('SHA-256', encodedData)
+  const hash = await digest('SHA-256', encodedData)
   const bytes = new Uint8Array(hash)
 
   return Array.from(bytes)
@@ -66,19 +87,21 @@ function base64urlencode(str: string) {
   return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export async function generatePKCEChallenge(verifier: string) {
-  const hasCryptoSupport =
-    typeof crypto !== 'undefined' &&
-    typeof crypto.subtle !== 'undefined' &&
-    typeof TextEncoder !== 'undefined'
+export async function generatePKCEChallenge(
+  verifier: string,
+  impl?: PkceCrypto
+) {
+  const digest = impl
+    ? (algorithm: 'SHA-256', data: Uint8Array) => impl.digest(algorithm, data)
+    : platformDigest()
 
-  if (!hasCryptoSupport) {
+  if (!digest || typeof TextEncoder === 'undefined') {
     console.warn(
-      'WebCrypto API is not supported. Code challenge method will default to use plain instead of sha256.'
+      'WebCrypto API is not supported. Code challenge method will default to use plain instead of sha256 (outside a browser, pass `crypto` to createClient).'
     )
     return verifier
   }
-  const hashed = await sha256(verifier)
+  const hashed = await sha256(verifier, digest)
   return base64urlencode(hashed)
 }
 
@@ -102,7 +125,8 @@ export async function getCodeChallengeAndMethod(
     redirectUri,
     connection,
     connectionId,
-    link
+    link,
+    crypto: impl
   }: {
     sentState?: boolean
     appState?: unknown
@@ -110,9 +134,10 @@ export async function getCodeChallengeAndMethod(
     connection?: string
     connectionId?: string
     link?: boolean
+    crypto?: PkceCrypto
   } = {}
 ) {
-  const codeVerifier = generatePKCEVerifier()
+  const codeVerifier = generatePKCEVerifier(impl)
   await saveCodeVerifier(storage, `${storageKey}-code-verifier`, {
     verifier: codeVerifier,
     redirectType: isPasswordRecovery ? 'PASSWORD_RECOVERY' : undefined,
@@ -124,7 +149,7 @@ export async function getCodeChallengeAndMethod(
     connectionId,
     link
   })
-  const codeChallenge = await generatePKCEChallenge(codeVerifier)
+  const codeChallenge = await generatePKCEChallenge(codeVerifier, impl)
   const codeChallengeMethod = codeVerifier === codeChallenge ? 'plain' : 'S256'
   return [codeChallenge, codeChallengeMethod]
 }

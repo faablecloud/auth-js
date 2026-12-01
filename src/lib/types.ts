@@ -465,11 +465,25 @@ export type FaableAuthClientConfig = {
   cookieDomain?: string
   useRefreshTokens?: boolean
   /**
-   * OAuth flow used when initiating sign-in outside a browser (default
-   * `'implicit'`). A browser always uses `'pkce'` — the only flow a tenant
-   * enforcing OAuth 2.1 accepts — whatever this says.
+   * OAuth flow used when initiating sign-in outside a browser. A browser
+   * always uses `'pkce'` — the only flow a tenant enforcing OAuth 2.1 accepts
+   * — whatever this says. Elsewhere the default is `'pkce'` when an S256
+   * challenge can be made (`crypto` below, or the platform's WebCrypto, as in
+   * Node) and `'implicit'` otherwise.
    */
   flowType?: AuthFlowType
+  /**
+   * The randomness and SHA-256 that PKCE needs, for a runtime without
+   * WebCrypto. React Native (Hermes) has no `crypto.subtle`: pass
+   * `{ getRandomValues, digest }` from `expo-crypto` and sign-in uses PKCE.
+   * @example
+   * ```ts
+   * import * as Crypto from 'expo-crypto'
+   * createClient({ domain, clientId, storage: AsyncStorage,
+   *   crypto: { getRandomValues: Crypto.getRandomValues, digest: Crypto.digest } })
+   * ```
+   */
+  crypto?: PkceCrypto
   /**
    * Where to keep the session. Pass `'localStorage'` (default) or `'cookie'`
    * for the bundled adapters, or any custom `SupportedStorage` implementation.
@@ -563,6 +577,16 @@ export type Provider = 'google' | 'github'
  * @see {@link https://faable.com/docs/auth/oauth-flows/authorization-code | Authorization Code with PKCE}
  */
 export type AuthFlowType = 'implicit' | 'pkce'
+
+/**
+ * The two primitives PKCE needs. Defaults to the platform's WebCrypto; React
+ * Native (Hermes) has no `crypto.subtle`, so an app there passes these from
+ * `expo-crypto` (`{ getRandomValues, digest }` from `expo-crypto` fit as-is).
+ */
+export type PkceCrypto = {
+  getRandomValues<T extends Uint8Array | Uint32Array>(array: T): T
+  digest(algorithm: 'SHA-256', data: Uint8Array): Promise<ArrayBuffer>
+}
 
 /**
  * Options accepted by {@link FaableAuthClient.signInWithOauthConnection}.
