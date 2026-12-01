@@ -598,13 +598,13 @@ export async function GET() {
 ```
 
 ```ts
-// middleware.ts — keep the session fresh, gate a section
+// proxy.ts (middleware.ts before Next 16) — keep the session fresh, gate a section
 import type { NextRequest } from 'next/server'
 import { faableAuth } from '@/lib/faable-auth'
 
-export const middleware = (req: NextRequest) =>
+export const proxy = (req: NextRequest) =>
   faableAuth.middleware(req, {
-    protect: req => req.nextUrl.pathname.startsWith('/dashboard')
+    protect: req => new URL(req.url).pathname.startsWith('/dashboard')
   })
 export const config = { matcher: ['/((?!_next|favicon.ico).*)'] }
 ```
@@ -618,10 +618,10 @@ Api, the permissions requested in `authorizationParams.scope`):
 // Server Component / Server Action
 if (!(await faableAuth.hasPermission('invites:write'))) notFound()
 
-// middleware.ts — anonymous → login, signed in without the permission → 403
+// proxy.ts — anonymous → login, signed in without the permission → 403
 faableAuth.middleware(req, {
   permissions: req =>
-    req.nextUrl.pathname.startsWith('/admin') ? ['admin:read'] : undefined
+    new URL(req.url).pathname.startsWith('/admin') ? ['admin:read'] : undefined
 })
 ```
 
@@ -631,6 +631,18 @@ and, from then on, `getSession()` returns `null` for that session even though
 the browser still sends the cookie. The record lives in a `SessionStore` — in
 memory by default (one process); pass your own over Redis when the app runs on
 several instances.
+
+### Other server frameworks
+
+Only `middleware()` and `getSession()` called with no argument need Next:
+`handleRequest()` takes a Web `Request` and returns a `Response`, and
+`getSession(request)` reads the session from the request's cookies. Astro, React
+Router, Remix and SolidStart use it from the framework-neutral entry, which is
+the same module:
+
+```ts
+import { createFaableAuth } from '@faable/auth-js/server'
+```
 
 ### Legacy: `getSessionFromCookies` (deprecated)
 

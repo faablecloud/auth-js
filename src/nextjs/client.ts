@@ -253,14 +253,11 @@ export class FaableAuthNext {
 
     const error = url.searchParams.get('error')
     if (error) {
-      return json(
+      return this.callbackError(
         400,
-        {
-          error,
-          error_description:
-            url.searchParams.get('error_description') ?? undefined
-        },
-        { 'set-cookie': clearTx.join(', ') }
+        error,
+        url.searchParams.get('error_description') ?? undefined,
+        clearTx
       )
     }
 
@@ -272,7 +269,7 @@ export class FaableAuthNext {
       return this.callbackError(
         400,
         'invalid_state',
-        'the login did not start here, or it took longer than 10 minutes',
+        'the login did not start here, or it took longer than an hour',
         clearTx
       )
     }
@@ -478,12 +475,13 @@ export class FaableAuthNext {
   }
 
   /**
-   * A `middleware.ts` helper: keeps the session fresh on every request and,
-   * for the requests `protect` selects, sends anonymous visitors to the login
-   * route with `returnTo` set. Returns the `NextResponse` to return.
+   * A `proxy.ts` helper (`middleware.ts` before Next 16): keeps the session
+   * fresh on every request and, for the requests `protect` selects, sends
+   * anonymous visitors to the login route with `returnTo` set. Returns the
+   * `NextResponse` to return.
    * ```ts
-   * export const middleware = (req: NextRequest) =>
-   *   faableAuth.middleware(req, { protect: req => req.nextUrl.pathname.startsWith('/app') })
+   * export const proxy = (req: NextRequest) =>
+   *   faableAuth.middleware(req, { protect: req => new URL(req.url).pathname.startsWith('/app') })
    * ```
    *
    * `permissions` returns what a request needs (or nothing): anonymous
@@ -492,7 +490,7 @@ export class FaableAuthNext {
    * `authorizationParams.audience`, as {@link hasPermission}.
    * ```ts
    * faableAuth.middleware(req, {
-   *   permissions: req => req.nextUrl.pathname.startsWith('/admin') ? ['admin:read'] : undefined
+   *   permissions: req => new URL(req.url).pathname.startsWith('/admin') ? ['admin:read'] : undefined
    * })
    * ```
    */
@@ -631,7 +629,7 @@ export class FaableAuthNext {
   private callbackError(
     status: number,
     error: string,
-    description: string,
+    description: string | undefined,
     setCookies: string[]
   ): Response {
     const res = json(status, { error, error_description: description })

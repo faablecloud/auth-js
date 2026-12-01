@@ -332,6 +332,21 @@ describe('callback', () => {
     })
   })
 
+  it('expires each transaction cookie in its own set-cookie header on an error redirect', async () => {
+    const a = auth()
+    const res = await a.handleRequest(
+      new Request(`${BASE_URL}/auth/callback?error=access_denied`, {
+        headers: { cookie: 'faable_session_tx.0=a; faable_session_tx.1=b' }
+      })
+    )
+    expect(res.status).toBe(400)
+    const cookies = res.headers.getSetCookie()
+    expect(cookies.map(c => c.split('=')[0]).sort()).toEqual([
+      'faable_session_tx.0',
+      'faable_session_tx.1'
+    ])
+  })
+
   it('never redirects off-origin: returnTo is a path of this app', async () => {
     const a = auth()
     expect(a.safeReturnTo('https://evil.example.com/')).toBe('/')
