@@ -585,7 +585,13 @@ export type AuthFlowType = 'implicit' | 'pkce'
  */
 export type PkceCrypto = {
   getRandomValues<T extends Uint8Array | Uint32Array>(array: T): T
-  digest(algorithm: 'SHA-256', data: Uint8Array): Promise<ArrayBuffer>
+  /**
+   * Called as `digest('SHA-256', bytes)` with a `Uint8Array`. The parameters
+   * are loose on purpose: `expo-crypto` types the algorithm as its own string
+   * enum and the data as `BufferSource`, which a strict signature here would
+   * reject although the call is the same.
+   */
+  digest(algorithm: any, data: any): Promise<ArrayBuffer>
 }
 
 /**
