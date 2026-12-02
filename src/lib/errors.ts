@@ -243,6 +243,30 @@ export function isAuthLoginRequiredError(
   return isAuthError(error) && error.name === 'AuthLoginRequiredError'
 }
 
+/**
+ * PKCE cannot be done here: no SHA-256 (WebCrypto's `crypto.subtle` only
+ * exists in a secure context — HTTPS or localhost) and no `crypto` passed to
+ * createClient. Thrown before anything is stored or any redirect: the server
+ * only accepts S256, so a `plain` challenge would just fail at `/authorize`
+ * with a message that does not say why.
+ */
+export class AuthPKCEInsecureContextError extends CustomAuthError {
+  constructor() {
+    super(
+      'PKCE needs SHA-256, and WebCrypto is only available in a secure context: serve this page over HTTPS (or localhost), or pass `crypto` to createClient outside a browser.',
+      'AuthPKCEInsecureContextError',
+      400,
+      'pkce_requires_secure_context'
+    )
+  }
+}
+
+export function isAuthPKCEInsecureContextError(
+  error: unknown
+): error is AuthPKCEInsecureContextError {
+  return isAuthError(error) && error.name === 'AuthPKCEInsecureContextError'
+}
+
 export class AuthPKCEGrantCodeExchangeError extends CustomAuthError {
   details: { error: string; code: string } | null = null
 

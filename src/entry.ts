@@ -18,9 +18,11 @@ import {
   AuthError,
   AuthLoginRequiredError,
   AuthMfaRequiredError,
+  AuthPKCEInsecureContextError,
   isAuthApiError,
   isAuthLoginRequiredError,
-  isAuthMfaRequiredError
+  isAuthMfaRequiredError,
+  isAuthPKCEInsecureContextError
 } from './lib/errors'
 import type {
   LastUsedLoginMethod,
@@ -66,9 +68,11 @@ export {
   AuthError,
   AuthLoginRequiredError,
   AuthMfaRequiredError,
+  AuthPKCEInsecureContextError,
   isAuthApiError,
   isAuthLoginRequiredError,
   isAuthMfaRequiredError,
+  isAuthPKCEInsecureContextError,
   createClient,
   cookieStorageAdapter,
   getSessionFromCookies,

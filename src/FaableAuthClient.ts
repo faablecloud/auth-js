@@ -17,6 +17,7 @@ import {
   AuthUnknownError,
   isAuthApiError,
   isAuthError,
+  isAuthPKCEInsecureContextError,
   isAuthRetryableFetchError
 } from './lib/errors'
 import { _get, _post } from './lib/fetch'
@@ -1831,9 +1832,11 @@ export class FaableAuthClient extends Base {
     // OAuth 2.1: a code bound by PKCE, not tokens in the redirect URL. Only
     // for a login of our own — with a `state` the login continues an
     // `/authorize` that already set its challenge, and its verifier is the
-    // one stored; minting another here would overwrite it.
+    // one stored; minting another here would overwrite it. Without SHA-256
+    // (an insecure context) no PKCE at all: such a page keeps the old token
+    // response, and getCodeChallengeAndMethod would throw.
     const pkce =
-      this.flowType === 'pkce' && !data.state
+      this.flowType === 'pkce' && !data.state && canUseS256(this.pkceCrypto)
         ? await getCodeChallengeAndMethod(
             this.storage,
             this.storageKey,
@@ -1850,9 +1853,7 @@ export class FaableAuthClient extends Base {
         redirect_uri: redirectUri,
         client_id: this.clientId,
         state: data.state,
-        // `plain` (no WebCrypto: an insecure context) is refused by the
-        // server; such a page keeps the old token response.
-        ...(pkce && pkce[1] === 'S256'
+        ...(pkce
           ? {
               response_type: 'code',
               code_challenge: pkce[0],
@@ -3049,10 +3050,10 @@ export class FaableAuthClient extends Base {
     // Silent mode (`prompt=none`, getTokenSilently): a re-authentication the
     // user never sees, so it must not count as their "last used" login.
     silent?: boolean
-  }) {
-    const url: string = await this._getUrlForConnection(
-      `${this.domainUrl}/authorize`,
-      {
+  }): Promise<OAuthResponse> {
+    let url: string
+    try {
+      url = await this._getUrlForConnection(`${this.domainUrl}/authorize`, {
         response_type: this.flowType === 'pkce' ? 'code' : 'token',
         connection: options.connection,
         connection_id: options.connection_id,
@@ -3065,8 +3066,16 @@ export class FaableAuthClient extends Base {
         audience: options.audience,
         appState: options.appState,
         link: options.link
+      })
+    } catch (error) {
+      // No SHA-256 here (a page served over HTTP): nothing stored, no
+      // redirect, and the caller gets why instead of an `/authorize` that
+      // refuses the challenge.
+      if (isAuthPKCEInsecureContextError(error)) {
+        return { data: { url: null }, error }
       }
-    )
+      throw error
+    }
 
     this._debug('#_handleConnectionSignIn()', 'options', options, 'url', url)
 
@@ -4406,7 +4415,7 @@ export class FaableAuthClient extends Base {
     }
 
     // Never resolves in a browser: the navigation owns the page from here.
-    await this._handleConnectionSignIn({
+    const redirect = await this._handleConnectionSignIn({
       redirectTo: options.redirectTo,
       returnTo: options.returnTo ?? window?.location?.href,
       scopes: options.scope,
@@ -4415,6 +4424,9 @@ export class FaableAuthClient extends Base {
       queryParams: { ...(options.queryParams ?? {}), prompt: 'none' },
       silent: true
     })
+    // It came back without navigating: no PKCE here (an insecure context).
+    // That, not `login_required`, is what the caller has to fix.
+    if (redirect.error) return { data: null, error: redirect.error }
     return { data: null, error: new AuthLoginRequiredError() }
   }
 }
