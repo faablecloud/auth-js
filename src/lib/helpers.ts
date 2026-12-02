@@ -1,4 +1,8 @@
-import { AuthApiError, AuthMfaRequiredError } from './errors'
+import {
+  AuthApiError,
+  AuthMfaRequiredError,
+  AuthPKCEInsecureContextError
+} from './errors'
 import { JsonResponse } from './fetch'
 import { saveCodeVerifier } from './pkce_storage'
 import { AuthResponse, PkceCrypto, SupportedStorage, User } from './types'
@@ -95,11 +99,12 @@ export async function generatePKCEChallenge(
     ? (algorithm: 'SHA-256', data: Uint8Array) => impl.digest(algorithm, data)
     : platformDigest()
 
+  // No `plain` fallback: Faable Auth only accepts S256, so a `plain`
+  // challenge only moved the failure to `/authorize` («Only S256 method is
+  // supported»), where nothing says the cause is a page served over HTTP
+  // (admin.faable.com, 02-12, backlog §600).
   if (!digest || typeof TextEncoder === 'undefined') {
-    console.warn(
-      'WebCrypto API is not supported. Code challenge method will default to use plain instead of sha256 (outside a browser, pass `crypto` to createClient).'
-    )
-    return verifier
+    throw new AuthPKCEInsecureContextError()
   }
   const hashed = await sha256(verifier, digest)
   return base64urlencode(hashed)
@@ -138,6 +143,9 @@ export async function getCodeChallengeAndMethod(
   } = {}
 ) {
   const codeVerifier = generatePKCEVerifier(impl)
+  // Before storing anything: without SHA-256 this throws, and a stored
+  // verifier would replace the one of a login already in flight.
+  const codeChallenge = await generatePKCEChallenge(codeVerifier, impl)
   await saveCodeVerifier(storage, `${storageKey}-code-verifier`, {
     verifier: codeVerifier,
     redirectType: isPasswordRecovery ? 'PASSWORD_RECOVERY' : undefined,
@@ -149,9 +157,7 @@ export async function getCodeChallengeAndMethod(
     connectionId,
     link
   })
-  const codeChallenge = await generatePKCEChallenge(codeVerifier, impl)
-  const codeChallengeMethod = codeVerifier === codeChallenge ? 'plain' : 'S256'
-  return [codeChallenge, codeChallengeMethod]
+  return [codeChallenge, 'S256'] as const
 }
 
 export const isBrowser = () => typeof document !== 'undefined'
