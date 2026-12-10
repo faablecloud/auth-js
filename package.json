@@ -41,7 +41,7 @@
     "@babel/preset-typescript": "^7.27.1",
     "@eslint/js": "^10.0.1",
     "@faable/challenge": "^1.3.1",
-    "@playwright/test": "^1.58.2",
+    "@playwright/test": "^1.65.2",
     "@rollup/plugin-alias": "^5.1.1",
     "@rollup/plugin-babel": "^6.0.4",
     "@rollup/plugin-commonjs": "^28.0.3",
