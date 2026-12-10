@@ -201,6 +201,16 @@ const pageRedirectErrors = new Map<
 const CALLBACK_STALL_REPORT_MS = 15 * 1000
 
 /**
+ * Reading the user (`/me`) right after a grant. By then the code, OTP or MFA
+ * token is already spent, so a failure here throws away a sign-in the server
+ * accepted: it gets its own deadline and retries. Three attempts of 10 s also
+ * cover a connection that hangs instead of failing (2026-12-10: a phone's
+ * `/me` took 25 s to give up, with a valid token in hand).
+ */
+const USER_LOAD_ATTEMPTS = 3
+const USER_LOAD_TIMEOUT_MS = 10 * 1000
+
+/**
  * The exchange's answer to a `?code=` with no stored verifier. `_initialize`
  * matches on it (by message, like the identity-linked workaround: subclassed
  * errors lose their prototype in the ES5 bundle) to keep the session instead
@@ -220,6 +230,8 @@ const NO_VERIFIER_WARNING =
   'The client holds no PKCE verifier for it: the login was not started by this SDK in this browser. ' +
   'Start it with signIn() or signInWithOauthConnection() rather than a hand-built /authorize URL. ' +
   'https://faable.com/docs/auth/oauth-2-1#before-you-turn-it-on'
+
+type UserResult = { user: User; error: null } | { user: null; error: AuthError }
 
 /** A callback page load being watched: see `_watchCallback`. */
 type CallbackWatch = {
@@ -917,9 +929,8 @@ export class FaableAuthClient extends Base {
         ))
       }
 
-      const { data: user, error } = await this._getUser(access_token)
-
-      if (error || !user) throw error
+      const { user, error } = await this._loadUser(access_token)
+      if (error) throw error
 
       const session: Session = {
         provider_token,
@@ -1162,10 +1173,9 @@ export class FaableAuthClient extends Base {
     }
     let session = data.session as Session
     if (session) {
-      const { data: user, error } = await this._getUser(session.access_token)
-      if (error || !user) {
-        throw error
-      }
+      this._setCallbackStage('user_loading')
+      const { user, error } = await this._loadUser(session.access_token)
+      if (error) throw error
 
       session = {
         ...session,
@@ -2149,16 +2159,12 @@ export class FaableAuthClient extends Base {
     }
 
     const session = sessionData.session as Session
-    const { data: user, error: userError } = await this._getUser(
+    const { user, error: userError } = await this._loadUser(
       session.access_token
     )
 
-    if (userError || !user) {
-      return {
-        data: { user: null, session: null },
-        error:
-          userError || new AuthUnknownError('Could not fetch user info', null)
-      }
+    if (userError) {
+      return { data: { user: null, session: null }, error: userError }
     }
 
     session.user = user
@@ -2231,15 +2237,11 @@ export class FaableAuthClient extends Base {
     }
 
     const session = sessionData.session as Session
-    const { data: user, error: userError } = await this._getUser(
+    const { user, error: userError } = await this._loadUser(
       session.access_token
     )
-    if (userError || !user) {
-      return {
-        data: { user: null, session: null },
-        error:
-          userError || new AuthUnknownError('Could not fetch user info', null)
-      }
+    if (userError) {
+      return { data: { user: null, session: null }, error: userError }
     }
 
     session.user = user
@@ -3685,12 +3687,10 @@ export class FaableAuthClient extends Base {
         }
         session = refreshedSession
       } else {
-        const { data: user, error } = await this._getUser(
+        const { user, error } = await this._loadUser(
           currentSession.access_token
         )
-        if (error || !user) {
-          throw error
-        }
+        if (error) throw error
         session = {
           access_token: currentSession.access_token,
           refresh_token: currentSession.refresh_token,
@@ -3759,18 +3759,78 @@ export class FaableAuthClient extends Base {
     })
   }
 
-  private async _getUser(access_token: string) {
+  /**
+   * One read of the token's user, failures classified the same way as a token
+   * refresh: no HTTP status (network, abort) or a 5xx is not a verdict, so it
+   * is retryable; a 4xx is one, and keeps its status and machine code.
+   */
+  private async _fetchUser(
+    access_token: string,
+    init: { signal?: AbortSignal } = {}
+  ): Promise<UserResult> {
     if (!access_token) throw new Error('Cannot fetch user without token')
-    this._debug('#_getUser() begin')
-    const res = await _get<User>(`${this.domainUrl}/me`, {
-      token: access_token
+    this._debug('#_fetchUser() begin')
+    const {
+      data: user,
+      error,
+      status,
+      code
+    } = await _get<User>(`${this.domainUrl}/me`, {
+      token: access_token,
+      ...init
     })
-    this._debug('#_getUser() end')
-    return {
-      data: res.data,
-      error: res.error,
-      status: res.status,
-      code: res.code
+    this._debug('#_fetchUser() end')
+
+    if (error) {
+      if (status === undefined || status >= 500) {
+        return {
+          user: null,
+          error: new AuthRetryableFetchError(
+            'Could not fetch user info',
+            status ?? 0
+          )
+        }
+      }
+      return {
+        user: null,
+        error: new AuthApiError(
+          error instanceof Error ? error.message : String(error),
+          status,
+          code
+        )
+      }
+    }
+    if (!user) {
+      return {
+        user: null,
+        error: new AuthUnknownError('Could not fetch user info', null)
+      }
+    }
+    return { user, error: null }
+  }
+
+  /**
+   * {@link _fetchUser} for a token that has just been issued: each attempt is
+   * cut at {@link USER_LOAD_TIMEOUT_MS}, and a retryable failure is tried
+   * again up to {@link USER_LOAD_ATTEMPTS} times.
+   */
+  private async _loadUser(access_token: string): Promise<UserResult> {
+    for (let attempt = 1; ; attempt++) {
+      const abort = new AbortController()
+      const timer = setTimeout(() => abort.abort(), USER_LOAD_TIMEOUT_MS)
+      let result: UserResult
+      try {
+        result = await this._fetchUser(access_token, { signal: abort.signal })
+      } finally {
+        clearTimeout(timer)
+      }
+      if (
+        !isAuthRetryableFetchError(result.error) ||
+        attempt >= USER_LOAD_ATTEMPTS
+      ) {
+        return result
+      }
+      await sleep(200 * Math.pow(2, attempt - 1)) // 200, 400
     }
   }
 
@@ -3921,33 +3981,13 @@ export class FaableAuthClient extends Base {
           if (!session_res.data.session?.access_token) {
             throw new AuthInvalidTokenResponseError()
           }
-          const {
-            data: user,
-            error,
-            status: user_status,
-            code: user_code
-          } = await this._getUser(session_res.data.session?.access_token)
-
-          if (error) {
-            // Same classification as the grant above: no status / 5xx is
-            // transient (the freshly minted token is fine — retry), a 4xx is
-            // a real denial (e.g. the user was suspended between the grant
-            // and this read) and carries its machine code.
-            if (user_status === undefined || user_status >= 500) {
-              throw new AuthRetryableFetchError(
-                'Could not fetch user info',
-                user_status ?? 0
-              )
-            }
-            throw new AuthApiError(
-              error instanceof Error ? error.message : String(error),
-              user_status,
-              user_code
-            )
-          }
-          if (!user) {
-            throw new AuthUnknownError('Refresh response missing user', null)
-          }
+          // A retryable failure here (no status / 5xx) goes back through the
+          // retry below; a 4xx is a real denial, e.g. the user was suspended
+          // between the grant and this read.
+          const { user, error } = await this._fetchUser(
+            session_res.data.session.access_token
+          )
+          if (error) throw error
 
           const x = {
             data: {
