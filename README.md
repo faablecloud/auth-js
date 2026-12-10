@@ -290,6 +290,22 @@ window.location.assign(
 )
 ```
 
+### The security page
+
+Passkeys and authenticator apps are managed on a page Faable Auth hosts. Link to
+it from your settings; `returnTo` is its "Back" link, and its origin must be the
+one of a registered callback URL:
+
+```tsx
+<a
+  href={auth.getAccountSecurityUrl({
+    returnTo: 'https://app.example.com/profile'
+  })}
+>
+  Manage security
+</a>
+```
+
 ### A token without a login screen
 
 `getTokenSilently()` returns a live access token or the reason there cannot be

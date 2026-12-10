@@ -2940,6 +2940,36 @@ export class FaableAuthClient extends Base {
   }
 
   /**
+   * Builds the URL of the hosted page where the signed-in user manages their
+   * passkeys, authenticator app and recovery codes.
+   *
+   * Link to it from your account settings, in the same tab. It has to be a
+   * hosted page: a passkey only works on the domain that created it.
+   *
+   * @param options.returnTo Where the page's "Back" link goes, e.g. your
+   *   profile page: an absolute URL whose origin is the one of a callback URL
+   *   registered on the client. Without it, or with any other origin, the page
+   *   shows no way back.
+   * @example
+   * ```tsx
+   * <a
+   *   href={auth.getAccountSecurityUrl({
+   *     returnTo: 'https://app.example.com/profile'
+   *   })}
+   * >
+   *   Manage security
+   * </a>
+   * ```
+   * @see {@link https://faable.com/docs/auth/hosted-login#the-one-screen-your-users-go-to-on-their-own | Hosted Login UI}
+   * @category Account
+   */
+  getAccountSecurityUrl(options: { returnTo?: string } = {}): string {
+    const params = new URLSearchParams({ client_id: this.clientId })
+    if (options.returnTo) params.set('return_to', options.returnTo)
+    return `${this.domainUrl}/flow/account/security?${params.toString()}`
+  }
+
+  /**
    * Redirects the current window to the tenant's `/authorize` endpoint.
    *
    * Fire-and-forget: there is no return value because the browser navigates

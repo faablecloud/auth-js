@@ -64,6 +64,30 @@ describe('getLogoutUrl', () => {
   })
 })
 
+describe('getAccountSecurityUrl', () => {
+  it('names the client, and where to come back to', () => {
+    const auth = createClient(baseConfig)
+    const url = new URL(
+      auth.getAccountSecurityUrl({
+        returnTo: 'https://app.example.com/profile?tab=security'
+      })
+    )
+
+    expect(url.origin + url.pathname).toBe(
+      'https://tenant.auth.faable.link/flow/account/security'
+    )
+    expect(url.searchParams.get('client_id')).toBe('test-client')
+    expect(url.searchParams.get('return_to')).toBe(
+      'https://app.example.com/profile?tab=security'
+    )
+  })
+
+  it('carries no return_to when not asked for one', () => {
+    const url = new URL(createClient(baseConfig).getAccountSecurityUrl())
+    expect(url.searchParams.has('return_to')).toBe(false)
+  })
+})
+
 describe('OAuth connection params', () => {
   it('goes to the hosted login with no arguments: no connection named', async () => {
     const auth = createClient(baseConfig)
