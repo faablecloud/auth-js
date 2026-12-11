@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 import { execSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,8 +19,13 @@ const run = (cmd, opts = {}) => execSync(cmd, { stdio: 'inherit', ...opts })
 const capture = (cmd, opts = {}) =>
   execSync(cmd, { encoding: 'utf8', ...opts }).trim()
 
+// The production build is the one that is published, and minifying has broken
+// things before (terser drops `'use client'`).
 console.log('→ Building pkg/')
-run('npm run build', { cwd: ROOT })
+run('npm run build', {
+  cwd: ROOT,
+  env: { ...process.env, NODE_ENV: 'production' }
+})
 
 const tmp = mkdtempSync(join(tmpdir(), 'faable-auth-js-pack-'))
 console.log(`→ Workspace: ${tmp}`)
@@ -35,6 +47,15 @@ try {
     )
   )
   run(`npm install --silent --no-save "${tarballPath}"`, { cwd: tmp })
+
+  // `react` and `next` are optional peers: an app that uses neither must not get
+  // them, and the client below has to work without them.
+  for (const peer of ['react', 'next']) {
+    if (existsSync(join(tmp, 'node_modules', peer))) {
+      console.error(`Installing the package must not bring ${peer}`)
+      process.exit(1)
+    }
+  }
 
   console.log('→ Resolving the published exports')
   const probe = `
@@ -210,6 +231,86 @@ try {
     console.error(`Probe failed: ${out}`)
     process.exit(1)
   }
+
+  console.log('→ Checking the /react entry')
+  const check = (ok, message) => {
+    if (!ok) {
+      console.error(message)
+      process.exit(1)
+    }
+  }
+  const dist = name => readFileSync(join(PKG, 'dist', name), 'utf8')
+  const react = dist('react.js')
+  check(
+    /^\/\*![\s\S]*?\*\/\s*["']use client["']/.test(react),
+    "dist/react.js must start with 'use client'"
+  )
+  check(
+    [...react.matchAll(/from\s*["']([^"']+)["']/g)].every(
+      ([, from]) => from === 'react'
+    ),
+    'dist/react.js must import nothing but react'
+  )
+  check(
+    !dist('main.js').includes('SessionContextProvider'),
+    'the React entry leaked into dist/main.js'
+  )
+
+  // Every way a TypeScript app may resolve the entries, `node` included: it
+  // ignores `exports` and relies on the folders with their own package.json.
+  const app = join(tmp, 'app')
+  mkdirSync(app)
+  writeFileSync(
+    join(app, 'package.json'),
+    JSON.stringify({ name: 'app', private: true, type: 'module' })
+  )
+  const { devDependencies: dev } = JSON.parse(
+    readFileSync(join(ROOT, 'package.json'), 'utf8')
+  )
+  const withVersion = name => `${name}@${dev[name]}`
+  run(
+    `npm install --silent --no-save "${tarballPath}" ${[
+      'react',
+      '@types/react',
+      '@types/node',
+      'typescript'
+    ]
+      .map(withVersion)
+      .map(spec => `"${spec}"`)
+      .join(' ')}`,
+    { cwd: app }
+  )
+  writeFileSync(
+    join(app, 'app.ts'),
+    `import { createClient } from '@faable/auth-js'
+     import { useUser } from '@faable/auth-js/react'
+     export const email = () => useUser()?.email
+     export const client = createClient({ domain: 'd', clientId: 'c' })
+    `
+  )
+  for (const [module, resolution] of [
+    ['esnext', 'node10'],
+    ['esnext', 'bundler'],
+    ['nodenext', 'nodenext']
+  ]) {
+    run(
+      `npx tsc --noEmit --strict --skipLibCheck --esModuleInterop --target es2022 --module ${module} --moduleResolution ${resolution} app.ts`,
+      { cwd: app }
+    )
+  }
+  // An optional peer still blocks the install when its range does not match, so
+  // an app on an old React must keep installing the client it does use.
+  const old = join(tmp, 'old')
+  mkdirSync(old)
+  writeFileSync(
+    join(old, 'package.json'),
+    JSON.stringify({
+      name: 'old',
+      private: true,
+      dependencies: { react: '17.0.2' }
+    })
+  )
+  run(`npm install --silent --no-save "${tarballPath}"`, { cwd: old })
 
   console.log('✓ Pack verify passed')
   rmSync(tarballPath, { force: true })

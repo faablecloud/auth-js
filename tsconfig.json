@@ -17,5 +17,5 @@
     "declaration": true
   },
   "include": ["src"],
-  "exclude": ["src/nextjs"]
+  "exclude": ["src/nextjs", "src/react"]
 }
