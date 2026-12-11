@@ -13,8 +13,8 @@
 # @faable/auth-js
 
 An isomorphic JavaScript client for [Faable Auth](https://faable.com/docs/auth).
-Use it to sign users in from the browser, or from the server with the Next.js
-helpers.
+Use it to sign users in from the browser or the server, with React hooks and
+Next.js helpers in the same package.
 
 📚 Guides: [faable.com/docs/auth](https://faable.com/docs/auth) · API reference:
 [faablecloud.github.io/auth-js](https://faablecloud.github.io/auth-js/)
@@ -23,8 +23,10 @@ helpers.
 [Quick start](#quick-start) · [Configuration](#configuration) ·
 [Authentication flows](#authentication-flows) ·
 [Error handling](#error-handling) · [Sessions](#sessions-and-state-changes) ·
-[Storage adapters](#storage-adapters) · [React Native](#react-native) ·
-[Next.js](#nextjs--server-side) · [Support](#support) · [License](#license)
+[Storage adapters](#storage-adapters) · [React](#react) ·
+[React Native](#react-native) · [Next.js](#nextjs--server-side) ·
+[Protecting an API](#protecting-an-api) · [Support](#support) ·
+[License](#license)
 
 ## Features
 
@@ -33,6 +35,7 @@ helpers.
 - Passwordless: email magic link and OTP code
 - Automatic token refresh with cross-tab synchronization via `BroadcastChannel`
 - Pluggable storage adapters (`localStorage`, cookies, or custom)
+- React provider and hooks
 - Server-side session helpers for Next.js
 
 ## Install
@@ -40,6 +43,18 @@ helpers.
 ```bash
 npm install @faable/auth-js
 ```
+
+One package, one entry per place it runs:
+
+| Import                         | Use it for                                     |
+| ------------------------------ | ---------------------------------------------- |
+| `@faable/auth-js`              | Sign-in and session in browsers, React Native  |
+| `@faable/auth-js/react`        | React provider and hooks                       |
+| `@faable/auth-js/nextjs`       | Server-side session (`/server` outside Next)   |
+| `@faable/auth-js/session-hint` | Knowing if someone is signed in, without login |
+
+Coming from `@faable/auth-helpers-*`? See the
+[migration guide](https://faable.com/docs/auth/guides/migrate-from-auth-helpers).
 
 Requires Node.js `>=22.8` for development. The published bundle runs in any
 modern browser and in Node/SSR environments.
@@ -555,6 +570,54 @@ const memoryStorage = {
 createClient({ domain, clientId, storage: memoryStorage })
 ```
 
+## React
+
+`@faable/auth-js/react` shares the session with your components. React 18 or 19,
+and React Native.
+
+```tsx
+import { createClient } from '@faable/auth-js'
+import {
+  SessionContextProvider,
+  useSessionContext,
+  useUser
+} from '@faable/auth-js/react'
+
+const auth = createClient({
+  domain: '<your-tenant>.auth.faable.link',
+  clientId: '<client_id>'
+})
+
+export const App = () => (
+  <SessionContextProvider faableauthClient={auth}>
+    <Profile />
+  </SessionContextProvider>
+)
+
+function Profile() {
+  const { isLoading, session, error } = useSessionContext()
+  const user = useUser()
+  if (isLoading) return <p>Loading…</p>
+  if (error) return <p>{error.message}</p>
+  if (!session) return <button onClick={() => auth.signIn()}>Sign in</button>
+  return <p>Hello {user?.email}</p>
+}
+```
+
+| Hook                    | Returns                                              |
+| ----------------------- | ---------------------------------------------------- |
+| `useSessionContext()`   | `{ isLoading, session, error, faableauthClient }`    |
+| `useSession()`          | The session, or `null`                               |
+| `useUser()`             | The user, or `null`                                  |
+| `useFaableAuthClient()` | The client given to the provider                     |
+| `useClaims<T>()`        | Claims of the access token, decoded and not verified |
+| `useClaim<T>(name)`     | One of them, or `null`                               |
+| `useAal()`              | `0` signed out, `1` one factor, `2` two factors      |
+| `useHasAmr(method)`     | Whether the login used a method, such as `hwk`       |
+
+A hook outside the provider throws. In the Next.js App Router, put the provider
+in a `'use client'` component.
+
 ## React Native
 
 Sign-in runs Authorization Code + PKCE in the system browser, which is what a
@@ -711,6 +774,12 @@ with `getSessionFromCookies`. It is **not `HttpOnly` and not verified** — any
 script on the page, or a forged request, can put an arbitrary session in it — so
 use it for convenience only, never as authorization. New apps use the
 `@faable/auth-js/nextjs` entry above.
+
+## Protecting an API
+
+Verifying access tokens is the job of
+[`@faable/auth-sdk`](https://www.npmjs.com/package/@faable/auth-sdk), the SDK
+for backends. It includes a Fastify plugin.
 
 ## Documentation
 

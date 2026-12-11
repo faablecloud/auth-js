@@ -31,6 +31,10 @@
       "types": "./dist/dts/entrypoints/session-hint.es.d.ts",
       "default": "./dist/session-hint.js"
     },
+    "./react": {
+      "types": "./dist/dts/react/index.d.ts",
+      "default": "./dist/react.js"
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
@@ -50,9 +54,12 @@
     "@rollup/plugin-replace": "^6.0.2",
     "@rollup/plugin-terser": "^0.4.4",
     "@rollup/plugin-typescript": "^12.1.2",
+    "@testing-library/react": "^16.3.3",
     "@trivago/prettier-plugin-sort-imports": "^6.0.2",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^20.19.34",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.59.4",
     "@typescript-eslint/parser": "^8.59.4",
     "eslint": "^10.4.0",
@@ -61,7 +68,10 @@
     "fs-extra": "^11.3.0",
     "globals": "^17.6.0",
     "http-server": "^14.1.1",
+    "jsdom": "^29.1.1",
     "prettier": "^3.8.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "rimraf": "^5.0.5",
     "rollup": "^4.40.2",
     "rollup-plugin-copy": "^3.5.0",
@@ -85,8 +95,8 @@
     "test:unit:watch": "vitest",
     "test:e2e": "playwright test",
     "test:pack": "node tests/pack/verify-pack.mjs",
-    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,mjs}\" \"*.md\" \"*.{js,cjs,mjs}\"",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,mjs}\" \"*.md\" \"*.{js,cjs,mjs}\"",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx,mjs}\" \"*.md\" \"*.{js,cjs,mjs}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx,mjs}\" \"*.md\" \"*.{js,cjs,mjs}\"",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "docs": "typedoc",
@@ -100,10 +110,14 @@
     "jose": "^6.2.12"
   },
   "peerDependencies": {
-    "next": ">=13"
+    "next": ">=13",
+    "react": ">=16.8"
   },
   "peerDependenciesMeta": {
     "next": {
+      "optional": true
+    },
+    "react": {
       "optional": true
     }
   }

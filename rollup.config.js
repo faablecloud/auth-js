@@ -7,6 +7,7 @@ import replace from '@rollup/plugin-replace'
 import terser from '@rollup/plugin-terser'
 import typescript from '@rollup/plugin-typescript'
 import fs from 'fs-extra'
+import path from 'node:path'
 import copy from 'rollup-plugin-copy'
 import filesize from 'rollup-plugin-filesize'
 import generatePackageJson from 'rollup-plugin-generate-package-json'
@@ -35,7 +36,7 @@ const banner = `/*!
  * @license ${pkg.license}
  */`
 
-const plugins = es5 => [
+const plugins = (es5, format) => [
   json(),
   resolve({
     browser: true,
@@ -123,7 +124,9 @@ const plugins = es5 => [
   }),
   isProduction &&
     terser({
-      toplevel: true,
+      // Not in the `<script>` build: its only export is the top-level
+      // `var FaableAuth`, which terser would remove as unused.
+      toplevel: format !== 'iife',
       compress: {
         // 5 is the default if unspecified
         ecma: es5 ? 5 : 6
@@ -152,7 +155,7 @@ const entrypointTargets = entrypoints.map(file => {
 
   const fileName = fileParts.join('.')
 
-  const pluginsForThisFile = plugins(fileName.includes('es5'))
+  const pluginsForThisFile = plugins(fileName.includes('es5'), format)
 
   // we're allowed to console log in this file :)
   // eslint-disable-next-line no-console
@@ -181,6 +184,28 @@ const entrypointTargets = entrypoints.map(file => {
     plugins: pluginsForThisFile
   }
 })
+
+// One folder per entry with its own package.json (`react/package.json` →
+// `../dist/react.js`), for resolvers that ignore `exports`: TypeScript with
+// `"moduleResolution": "node"` and Metro before React Native 0.79.
+const legacyResolution = {
+  name: 'legacy-resolution',
+  writeBundle() {
+    for (const [entry, target] of Object.entries(pkg.exports)) {
+      if (typeof target === 'string' || entry === '.') continue
+      fs.outputJSONSync(
+        `pkg/${entry.slice(2)}/package.json`,
+        {
+          type: 'module',
+          sideEffects: false,
+          main: target.default.replace('./', '../'),
+          types: target.types.replace('./', '../')
+        },
+        { spaces: 2 }
+      )
+    }
+  }
+}
 
 // `@faable/auth-js/nextjs` — server code (Route Handlers, middleware, Server
 // Components), not a browser bundle: modern output, `jose` stays a runtime
@@ -213,4 +238,67 @@ const nextjsTarget = {
   ]
 }
 
-export default [...entrypointTargets, nextjsTarget]
+// TypeScript writes the declarations with extensionless imports (`./lib/types`),
+// and the package is ESM: with `"moduleResolution": "nodenext"` none of them
+// resolves and every export is missing. Adds the extension; the other
+// resolutions accept it too.
+const declarationExtensions = {
+  name: 'declaration-extensions',
+  writeBundle() {
+    const fix = dir => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const file = path.join(dir, entry.name)
+        if (entry.isDirectory()) fix(file)
+        else if (file.endsWith('.d.ts')) {
+          const before = fs.readFileSync(file, 'utf8')
+          const after = before.replace(
+            /(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}(?:\/[^"']*)?)\2/g,
+            (match, keyword, quote, target) => {
+              const to = path.join(dir, target)
+              const resolved = fs.existsSync(`${to}.d.ts`)
+                ? `${target}.js`
+                : fs.existsSync(path.join(to, 'index.d.ts'))
+                  ? `${target}/index.js`
+                  : target
+              return `${keyword}${quote}${resolved}${quote}`
+            }
+          )
+          if (after !== before) fs.writeFileSync(file, after)
+        }
+      }
+    }
+    fix('pkg/dist/dts')
+  }
+}
+
+// `@faable/auth-js/react`. Not in `src/entrypoints`: those bundles alias `react`
+// to `preact`, and the hooks must be the ones of the host app's React.
+const reactTarget = {
+  input: 'src/react/index.ts',
+  external: ['react'],
+  output: [
+    {
+      file: 'pkg/dist/react.js',
+      format: 'es',
+      sourcemap: true,
+      banner: `${banner}\n'use client';`
+    }
+  ],
+  plugins: [
+    typescript({
+      tsconfig: './tsconfig.react.json',
+      sourceMap: true,
+      outDir: './pkg/dist',
+      declarationDir: 'pkg/dist/dts'
+    }),
+    // `directives: false`: terser drops `'use client'` as an unknown directive.
+    isProduction &&
+      terser({ toplevel: true, compress: { ecma: 2020, directives: false } }),
+    // Last target: by now every entry has written its declarations.
+    declarationExtensions,
+    legacyResolution,
+    filesize()
+  ]
+}
+
+export default [...entrypointTargets, nextjsTarget, reactTarget]
