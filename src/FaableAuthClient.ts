@@ -5,6 +5,7 @@ import { BroadcastSync } from './lib/broadcast_sync'
 import { postWithChallenge } from './lib/challenge'
 import { hasPermissions, hasRoles } from './lib/claims'
 import { EXPIRY_MARGIN, STORAGE_KEY } from './lib/constants'
+import { deviceHeaders, getDeviceId } from './lib/device_id'
 import {
   AuthApiError,
   AuthError,
@@ -1639,6 +1640,11 @@ export class FaableAuthClient extends Base {
       authorize_params.audience = audience
     }
 
+    const device = getDeviceId()
+    if (device) {
+      authorize_params.device = device
+    }
+
     return `${url}?${new URLSearchParams({
       ...urlParams,
       ...authorize_params
@@ -1872,7 +1878,7 @@ export class FaableAuthClient extends Base {
           : {}),
         ...(audience ? { audience } : {})
       },
-      { raw: true }
+      { raw: true, headers: deviceHeaders() }
     )
 
     if (!rawAuthResponse.data || rawAuthResponse.error) {
@@ -1951,19 +1957,25 @@ export class FaableAuthClient extends Base {
       // retry after a challenge cannot reuse the first one.
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
-        return _post<SignupResult>(`${this.domainUrl}/dbconnections/signup`, {
-          client_id: this.clientId,
-          ...(data.email ? { email: data.email } : {}),
-          ...(data.username ? { username: data.username } : {}),
-          ...(data.password !== undefined ? { password: data.password } : {}),
-          ...(data.name ? { name: data.name } : {}),
-          ...(data.given_name ? { given_name: data.given_name } : {}),
-          ...(data.family_name ? { family_name: data.family_name } : {}),
-          ...(data.user_metadata ? { user_metadata: data.user_metadata } : {}),
-          ...(data.connection ? { connection: data.connection } : {}),
-          ...(challenge ? { challenge } : {}),
-          ...(tx ? { tx } : {})
-        })
+        return _post<SignupResult>(
+          `${this.domainUrl}/dbconnections/signup`,
+          {
+            client_id: this.clientId,
+            ...(data.email ? { email: data.email } : {}),
+            ...(data.username ? { username: data.username } : {}),
+            ...(data.password !== undefined ? { password: data.password } : {}),
+            ...(data.name ? { name: data.name } : {}),
+            ...(data.given_name ? { given_name: data.given_name } : {}),
+            ...(data.family_name ? { family_name: data.family_name } : {}),
+            ...(data.user_metadata
+              ? { user_metadata: data.user_metadata }
+              : {}),
+            ...(data.connection ? { connection: data.connection } : {}),
+            ...(challenge ? { challenge } : {}),
+            ...(tx ? { tx } : {})
+          },
+          { headers: deviceHeaders() }
+        )
       },
       data.onChallenge
     )
@@ -2133,7 +2145,8 @@ export class FaableAuthClient extends Base {
         username: data.username,
         otp: data.otp,
         ...(audience ? { audience } : {})
-      }
+      },
+      { headers: deviceHeaders() }
     )
 
     // The tenant may require a second factor. This grant has no browser to
@@ -2305,16 +2318,20 @@ export class FaableAuthClient extends Base {
       // A fresh tx per attempt, as in signup().
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
-        return _post(`${this.domainUrl}/passwordless/start`, {
-          client_id: this.clientId,
-          email: data.email,
-          send: data.type,
-          ...(audience ? { audience } : {}),
-          ...(data.authParams ? { auth_params: data.authParams } : {}),
-          ...(data.resumeUrl ? { resume_url: data.resumeUrl } : {}),
-          ...(challenge ? { challenge } : {}),
-          ...(tx ? { tx } : {})
-        })
+        return _post(
+          `${this.domainUrl}/passwordless/start`,
+          {
+            client_id: this.clientId,
+            email: data.email,
+            send: data.type,
+            ...(audience ? { audience } : {}),
+            ...(data.authParams ? { auth_params: data.authParams } : {}),
+            ...(data.resumeUrl ? { resume_url: data.resumeUrl } : {}),
+            ...(challenge ? { challenge } : {}),
+            ...(tx ? { tx } : {})
+          },
+          { headers: deviceHeaders() }
+        )
       },
       data.onChallenge
     )
@@ -2889,7 +2906,8 @@ export class FaableAuthClient extends Base {
         : options.acr_values,
       login_methods: Array.isArray(options.loginMethods)
         ? options.loginMethods.join(',')
-        : options.loginMethods
+        : options.loginMethods,
+      device: getDeviceId()
     }
 
     const definedParams = Object.fromEntries(
