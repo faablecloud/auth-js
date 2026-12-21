@@ -3999,7 +3999,10 @@ export class FaableAuthClient extends Base {
               grant_type: 'refresh_token',
               refresh_token: refreshToken,
               ...(this.audience ? { audience: this.audience } : {})
-            }
+            },
+            // The device id on every refresh too, so auth can say which
+            // device a token came from between two logins weeks apart.
+            { headers: deviceHeaders() }
           )
           if (rawResponse.error) {
             // No HTTP status → the request never completed (network down,
