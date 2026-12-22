@@ -4,6 +4,7 @@ import { buildAndSubmitForm, resolveResponseType } from './lib/auth_helpers'
 import { BroadcastSync } from './lib/broadcast_sync'
 import { postWithChallenge } from './lib/challenge'
 import { hasPermissions, hasRoles } from './lib/claims'
+import { collectClientEnv } from './lib/client_env'
 import { EXPIRY_MARGIN, STORAGE_KEY } from './lib/constants'
 import { deviceHeaders, getDeviceId } from './lib/device_id'
 import {
@@ -1962,6 +1963,7 @@ export class FaableAuthClient extends Base {
       // retry after a challenge cannot reuse the first one.
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
+        const client_env = await collectClientEnv()
         return _post<SignupResult>(
           `${this.domainUrl}/dbconnections/signup`,
           {
@@ -1977,7 +1979,8 @@ export class FaableAuthClient extends Base {
               : {}),
             ...(data.connection ? { connection: data.connection } : {}),
             ...(challenge ? { challenge } : {}),
-            ...(tx ? { tx } : {})
+            ...(tx ? { tx } : {}),
+            ...(client_env ? { client_env } : {})
           },
           { headers: deviceHeaders() }
         )
@@ -2323,6 +2326,7 @@ export class FaableAuthClient extends Base {
       // A fresh tx per attempt, as in signup().
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
+        const client_env = await collectClientEnv()
         return _post(
           `${this.domainUrl}/passwordless/start`,
           {
@@ -2333,7 +2337,8 @@ export class FaableAuthClient extends Base {
             ...(data.authParams ? { auth_params: data.authParams } : {}),
             ...(data.resumeUrl ? { resume_url: data.resumeUrl } : {}),
             ...(challenge ? { challenge } : {}),
-            ...(tx ? { tx } : {})
+            ...(tx ? { tx } : {}),
+            ...(client_env ? { client_env } : {})
           },
           { headers: deviceHeaders() }
         )
