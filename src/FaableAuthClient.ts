@@ -4,7 +4,7 @@ import { buildAndSubmitForm, resolveResponseType } from './lib/auth_helpers'
 import { BroadcastSync } from './lib/broadcast_sync'
 import { postWithChallenge } from './lib/challenge'
 import { hasPermissions, hasRoles } from './lib/claims'
-import { collectClientEnv } from './lib/client_env'
+import { collectClientEnv, trackInteraction } from './lib/client_env'
 import { EXPIRY_MARGIN, STORAGE_KEY } from './lib/constants'
 import { deviceHeaders, getDeviceId } from './lib/device_id'
 import {
@@ -382,6 +382,9 @@ export class FaableAuthClient extends Base {
     // `faable.auth.debug` localStorage flag.
     const debug = config?.debug
     super({ debug })
+    // How the page is used before a signup, as counters (client_env.ix,
+    // §672): from now, so the form's whole life counts.
+    trackInteraction()
 
     this.sessionCheckExpiryDays = 1
     this.redirectUri = config?.redirectUri || ''

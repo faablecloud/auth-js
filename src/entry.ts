@@ -13,8 +13,8 @@ import {
 } from './lib/challenge_widget'
 import type { ChallengeWidgetOptions } from './lib/challenge_widget'
 import { hasPermissions, hasRoles, permissionsOf } from './lib/claims'
-import { collectClientEnv } from './lib/client_env'
-import type { ClientEnv } from './lib/client_env'
+import { collectClientEnv, trackInteraction } from './lib/client_env'
+import type { ClientEnv, Interaction } from './lib/client_env'
 import {
   AuthApiError,
   AuthError,
@@ -86,6 +86,7 @@ export {
   hasSessionHint,
   solveChallenge,
   collectClientEnv,
+  trackInteraction,
   addTrapField,
   readTrapField,
   TRAP_FIELD_NAME,
@@ -96,6 +97,7 @@ export {
 export type {
   ChallengeDetails,
   ClientEnv,
+  Interaction,
   ChallengeState,
   ChallengeWidgetOptions,
   FaableAuthClientConfig,
