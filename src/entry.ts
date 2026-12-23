@@ -14,6 +14,7 @@ import {
 import type { ChallengeWidgetOptions } from './lib/challenge_widget'
 import { hasPermissions, hasRoles, permissionsOf } from './lib/claims'
 import { collectClientEnv } from './lib/client_env'
+import { TRAP_FIELD_NAME, addTrapField, readTrapField } from './lib/trap_field'
 import type { ClientEnv } from './lib/client_env'
 import {
   AuthApiError,
@@ -85,6 +86,9 @@ export {
   hasSessionHint,
   solveChallenge,
   collectClientEnv,
+  addTrapField,
+  readTrapField,
+  TRAP_FIELD_NAME,
   mountChallengeWidget,
   resetChallengeWidgets
 }
