@@ -12,6 +12,9 @@
  * Nothing here identifies a person: no canvas, no fonts, no audio, no
  * hardware — only what says "this browser is driven by a program". It never
  * throws and never waits more than a few milliseconds.
+ *
+ * Exported for clients that build these requests themselves (the hosted login
+ * screens, auth-ui): send it as `client_env` in the body.
  */
 export type ClientEnv = {
   wd?: boolean

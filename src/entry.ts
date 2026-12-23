@@ -13,6 +13,8 @@ import {
 } from './lib/challenge_widget'
 import type { ChallengeWidgetOptions } from './lib/challenge_widget'
 import { hasPermissions, hasRoles, permissionsOf } from './lib/claims'
+import { collectClientEnv } from './lib/client_env'
+import type { ClientEnv } from './lib/client_env'
 import {
   AuthApiError,
   AuthError,
@@ -82,12 +84,14 @@ export {
   hasRoles,
   hasSessionHint,
   solveChallenge,
+  collectClientEnv,
   mountChallengeWidget,
   resetChallengeWidgets
 }
 
 export type {
   ChallengeDetails,
+  ClientEnv,
   ChallengeState,
   ChallengeWidgetOptions,
   FaableAuthClientConfig,
