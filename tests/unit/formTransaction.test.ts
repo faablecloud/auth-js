@@ -118,7 +118,8 @@ describe('form transaction: prefetch', () => {
     client()
     await flush()
     expect(txCalls()).toHaveLength(0)
-    expect(doc.listeners.size).toBe(1)
+    // The prefetch's, and the interaction counter's (client_env.ix, §672).
+    expect(doc.listeners.size).toBe(2)
   })
 
   it('fetches one on the first focus on a field inside a <form>, once', async () => {
