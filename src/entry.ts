@@ -14,7 +14,6 @@ import {
 import type { ChallengeWidgetOptions } from './lib/challenge_widget'
 import { hasPermissions, hasRoles, permissionsOf } from './lib/claims'
 import { collectClientEnv } from './lib/client_env'
-import { TRAP_FIELD_NAME, addTrapField, readTrapField } from './lib/trap_field'
 import type { ClientEnv } from './lib/client_env'
 import {
   AuthApiError,
@@ -33,6 +32,7 @@ import type {
 } from './lib/last_used_storage'
 import type { PendingPasswordless } from './lib/pending_passwordless'
 import { hasSessionHint } from './lib/session_hint'
+import { TRAP_FIELD_NAME, addTrapField, readTrapField } from './lib/trap_field'
 import { Session, User } from './lib/types'
 import type {
   AuthChangeEvent,

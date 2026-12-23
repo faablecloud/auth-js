@@ -5,7 +5,6 @@ import { BroadcastSync } from './lib/broadcast_sync'
 import { postWithChallenge } from './lib/challenge'
 import { hasPermissions, hasRoles } from './lib/claims'
 import { collectClientEnv } from './lib/client_env'
-import { readTrapField } from './lib/trap_field'
 import { EXPIRY_MARGIN, STORAGE_KEY } from './lib/constants'
 import { deviceHeaders, getDeviceId } from './lib/device_id'
 import {
@@ -61,6 +60,7 @@ import { clearSessionHint, saveSessionHint } from './lib/session_hint'
 import { cookieStorageAdapter } from './lib/storage/cookie-storage'
 import { localStorageAdapter } from './lib/storage/local-storage'
 import { getItemAsync, setItemAsync } from './lib/storage_helpers'
+import { readTrapField } from './lib/trap_field'
 import {
   AuthFlowType,
   AuthResult,
