@@ -95,6 +95,11 @@ describe('client_env', () => {
     }
   })
 
+  it('is exported for clients that build their own requests (auth-ui)', async () => {
+    const entry = await import('../../src/entry')
+    expect(entry.collectClientEnv).toBe(collectClientEnv)
+  })
+
   it('is not sent from a backend', async () => {
     const auth = client()
     await auth.signup({ email: 'laura@ejemplo.com' })
