@@ -32,6 +32,7 @@ import type {
 } from './lib/last_used_storage'
 import type { PendingPasswordless } from './lib/pending_passwordless'
 import { hasSessionHint } from './lib/session_hint'
+import { TRAP_FIELD_NAME, addTrapField, readTrapField } from './lib/trap_field'
 import { Session, User } from './lib/types'
 import type {
   AuthChangeEvent,
@@ -85,6 +86,9 @@ export {
   hasSessionHint,
   solveChallenge,
   collectClientEnv,
+  addTrapField,
+  readTrapField,
+  TRAP_FIELD_NAME,
   mountChallengeWidget,
   resetChallengeWidgets
 }

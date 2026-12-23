@@ -60,6 +60,7 @@ import { clearSessionHint, saveSessionHint } from './lib/session_hint'
 import { cookieStorageAdapter } from './lib/storage/cookie-storage'
 import { localStorageAdapter } from './lib/storage/local-storage'
 import { getItemAsync, setItemAsync } from './lib/storage_helpers'
+import { readTrapField } from './lib/trap_field'
 import {
   AuthFlowType,
   AuthResult,
@@ -1964,6 +1965,7 @@ export class FaableAuthClient extends Base {
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
         const client_env = await collectClientEnv()
+        const hp = readTrapField(data.trap)
         return _post<SignupResult>(
           `${this.domainUrl}/dbconnections/signup`,
           {
@@ -1980,7 +1982,8 @@ export class FaableAuthClient extends Base {
             ...(data.connection ? { connection: data.connection } : {}),
             ...(challenge ? { challenge } : {}),
             ...(tx ? { tx } : {}),
-            ...(client_env ? { client_env } : {})
+            ...(client_env ? { client_env } : {}),
+            ...(hp !== undefined ? { hp } : {})
           },
           { headers: deviceHeaders() }
         )
@@ -2320,6 +2323,8 @@ export class FaableAuthClient extends Base {
     appState?: unknown
     /** See {@link SignupParams.onChallenge}. */
     onChallenge?: (state: 'solving' | 'done' | 'error') => void
+    /** See {@link SignupParams.trap}. */
+    trap?: string | HTMLFormElement
   }): Promise<AuthResult<any>> {
     const audience = data.audience ?? this.audience
     const response = await postWithChallenge(
@@ -2327,6 +2332,7 @@ export class FaableAuthClient extends Base {
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
         const client_env = await collectClientEnv()
+        const hp = readTrapField(data.trap)
         return _post(
           `${this.domainUrl}/passwordless/start`,
           {
@@ -2338,7 +2344,8 @@ export class FaableAuthClient extends Base {
             ...(data.resumeUrl ? { resume_url: data.resumeUrl } : {}),
             ...(challenge ? { challenge } : {}),
             ...(tx ? { tx } : {}),
-            ...(client_env ? { client_env } : {})
+            ...(client_env ? { client_env } : {}),
+            ...(hp !== undefined ? { hp } : {})
           },
           { headers: deviceHeaders() }
         )

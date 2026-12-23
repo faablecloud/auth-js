@@ -766,6 +766,12 @@ export type SignupParams = {
    * The library solves it and retries by itself; this is only for the UI.
    */
   onChallenge?: (state: 'solving' | 'done' | 'error') => void
+  /**
+   * The form's hidden trap field (`addTrapField`), or its value: a filled one
+   * is a bot-protection signal. Left out, the trap fields `addTrapField`
+   * added to the page are read by themselves.
+   */
+  trap?: string | HTMLFormElement
 }
 
 /** Where the login that follows a signup lands. */
