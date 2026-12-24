@@ -2,7 +2,8 @@ import { Base } from './Base'
 import FaableAuthApi from './FaableAuthApi'
 import { buildAndSubmitForm, resolveResponseType } from './lib/auth_helpers'
 import { BroadcastSync } from './lib/broadcast_sync'
-import { postWithChallenge } from './lib/challenge'
+import { sendWithChallenge } from './lib/challenge'
+import type { OnHoldChallenge } from './lib/challenge'
 import { hasPermissions, hasRoles } from './lib/claims'
 import { collectClientEnv, trackInteraction } from './lib/client_env'
 import { EXPIRY_MARGIN, STORAGE_KEY } from './lib/constants'
@@ -1962,7 +1963,7 @@ export class FaableAuthClient extends Base {
       error,
       status,
       code
-    } = await postWithChallenge(
+    } = await sendWithChallenge(
       // A fresh tx per attempt: the server consumes it on first use, so the
       // retry after a challenge cannot reuse the first one.
       async challenge => {
@@ -1991,7 +1992,8 @@ export class FaableAuthClient extends Base {
           { headers: deviceHeaders() }
         )
       },
-      data.onChallenge
+      data.onChallenge,
+      data.onHoldChallenge
     )
 
     if (error) {
@@ -2326,11 +2328,13 @@ export class FaableAuthClient extends Base {
     appState?: unknown
     /** See {@link SignupParams.onChallenge}. */
     onChallenge?: (state: 'solving' | 'done' | 'error') => void
+    /** See {@link SignupParams.onHoldChallenge}. */
+    onHoldChallenge?: OnHoldChallenge
     /** See {@link SignupParams.trap}. */
     trap?: string | HTMLFormElement
   }): Promise<AuthResult<any>> {
     const audience = data.audience ?? this.audience
-    const response = await postWithChallenge(
+    const response = await sendWithChallenge(
       // A fresh tx per attempt, as in signup().
       async challenge => {
         const tx = await takeTransaction(this._formTransactions)
@@ -2353,7 +2357,8 @@ export class FaableAuthClient extends Base {
           { headers: deviceHeaders() }
         )
       },
-      data.onChallenge
+      data.onChallenge,
+      data.onHoldChallenge
     )
 
     if (!response.error && data.type === 'code') {
