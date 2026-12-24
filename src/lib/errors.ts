@@ -22,6 +22,9 @@ export type ErrorCode =
   | 'challenge_required'
   | 'challenge_invalid'
   | 'challenge_unsupported'
+  // The person closed the «hold to continue» challenge (3.22): nothing was
+  // sent; the call can be repeated.
+  | 'challenge_cancelled'
   | 'origin_required'
   | 'origin_not_allowed'
   | 'user_banned'

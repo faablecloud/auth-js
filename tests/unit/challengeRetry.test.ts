@@ -152,3 +152,98 @@ describe('challenge: signInWithPasswordless()', () => {
     expect(error?.message).toContain('browser')
   })
 })
+
+describe('challenge: kind hold (3.22)', () => {
+  const holdRequired = {
+    ...challengeRequired,
+    data: {
+      ...challengeRequired.data,
+      details: { ...challenge, kind: 'hold', hold_ms: 1500 }
+    }
+  }
+  const press = {
+    ms: 1520,
+    via: 'pointer' as const,
+    pt: 'mouse' as const,
+    moves: 3,
+    pv: 0,
+    tr: true
+  }
+
+  it('asks onHoldChallenge for the press and sends it with the nonce', async () => {
+    const onHoldChallenge = vi.fn(async () => press)
+    mPost.mockResolvedValueOnce(holdRequired).mockResolvedValueOnce({
+      data: { status: 'created', user_id: 'user_1', email_verified: false },
+      error: null,
+      status: 200
+    })
+    const { data, error } = await client().signup({
+      email: 'laura@ejemplo.com',
+      onHoldChallenge
+    })
+    expect(error).toBeNull()
+    expect(data?.user_id).toBe('user_1')
+    expect(onHoldChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ch_1', kind: 'hold', hold_ms: 1500 })
+    )
+    const retry = mPost.mock.calls[1][1].challenge
+    expect(retry.hold).toEqual(press)
+    expect(
+      accepted(challenge.seed, challenge.email_hash, retry.nonce, 10)
+    ).toBe(true)
+  })
+
+  it('a cancelled hold returns challenge_cancelled and sends nothing more', async () => {
+    mPost.mockResolvedValueOnce(holdRequired)
+    const { HoldCancelledError } = await import('../../src/lib/challenge')
+    const { data, error } = await client().signup({
+      email: 'laura@ejemplo.com',
+      onHoldChallenge: async () => {
+        throw new HoldCancelledError()
+      }
+    })
+    expect(data).toBeNull()
+    expect(error?.code).toBe('challenge_cancelled')
+    expect(mPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('passwordless: the same press, and the same cancelled code', async () => {
+    mPost.mockResolvedValueOnce(holdRequired).mockResolvedValueOnce({
+      data: { email: 'laura@ejemplo.com' },
+      error: null
+    })
+    const ok = await client().signInWithPasswordless({
+      email: 'laura@ejemplo.com',
+      type: 'link',
+      onHoldChallenge: async () => press
+    })
+    expect(ok.error).toBeNull()
+    expect(mPost.mock.calls[1][1].challenge.hold).toEqual(press)
+
+    mPost.mockReset()
+    mPost.mockResolvedValueOnce(holdRequired)
+    const no = await client().signInWithPasswordless({
+      email: 'laura@ejemplo.com',
+      type: 'link',
+      onHoldChallenge: async () => {
+        throw Object.assign(new Error('closed'), {
+          code: 'challenge_cancelled'
+        })
+      }
+    })
+    expect(no.error?.code).toBe('challenge_cancelled')
+    expect(mPost).toHaveBeenCalledTimes(1)
+  })
+
+  it('other errors from onHoldChallenge still throw', async () => {
+    mPost.mockResolvedValueOnce(holdRequired)
+    await expect(
+      client().signup({
+        email: 'laura@ejemplo.com',
+        onHoldChallenge: async () => {
+          throw new Error('boom')
+        }
+      })
+    ).rejects.toThrow('boom')
+  })
+})

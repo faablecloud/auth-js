@@ -1,5 +1,6 @@
 import { BaseLogOptions } from '../BaseLog'
 import { LockFunc } from '../lock/locks'
+import type { OnHoldChallenge } from './challenge'
 import { AuthError } from './errors'
 
 /**
@@ -766,6 +767,15 @@ export type SignupParams = {
    * The library solves it and retries by itself; this is only for the UI.
    */
   onChallenge?: (state: 'solving' | 'done' | 'error') => void
+  /**
+   * Shows the «hold to continue» challenge in the app's own UI. Faable Auth
+   * asks for it instead of a plain proof of work when the client has
+   * `signup_manual_challenge: 'high_band'` and the signup looks risky. Left
+   * out, auth-js shows its own dialog. Reject with `HoldCancelledError` when
+   * the person closes it: the call returns the error code
+   * `challenge_cancelled`.
+   */
+  onHoldChallenge?: OnHoldChallenge
   /**
    * The form's hidden trap field (`addTrapField`), or its value: a filled one
    * is a bot-protection signal. Left out, the trap fields `addTrapField`

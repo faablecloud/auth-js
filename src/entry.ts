@@ -5,8 +5,17 @@ import {
 } from './FaableAuthClient'
 import type { RedirectError, SignOutReason } from './FaableAuthClient'
 import { createClient } from './createClient'
-import { solveChallenge } from './lib/challenge'
-import type { ChallengeDetails, ChallengeState } from './lib/challenge'
+import {
+  HoldCancelledError,
+  showHoldDialog,
+  solveChallenge
+} from './lib/challenge'
+import type {
+  ChallengeDetails,
+  ChallengeState,
+  HoldEvidence,
+  OnHoldChallenge
+} from './lib/challenge'
 import {
   mountChallengeWidget,
   resetChallengeWidgets
@@ -85,6 +94,8 @@ export {
   hasRoles,
   hasSessionHint,
   solveChallenge,
+  showHoldDialog,
+  HoldCancelledError,
   collectClientEnv,
   trackInteraction,
   addTrapField,
@@ -96,6 +107,8 @@ export {
 
 export type {
   ChallengeDetails,
+  HoldEvidence,
+  OnHoldChallenge,
   ClientEnv,
   Interaction,
   ChallengeState,
