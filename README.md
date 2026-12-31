@@ -78,18 +78,18 @@ await auth.signInWithOauthConnection({ connection: 'google' })
 
 `createClient(config)` accepts:
 
-| Option              | Type                       | Description                                                                                                                                              |
-| ------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `domain`            | `string`                   | **Required.** Your Faable Auth tenant domain. The protocol is optional — `tenant.auth.faable.link` and `https://tenant.auth.faable.link` are equivalent. |
-| `clientId`          | `string`                   | **Required.** Application client ID.                                                                                                                     |
-| `redirectUri`       | `string`                   | Default callback URL. Falls back to `window.location.origin`.                                                                                            |
-| `scope`             | `string`                   | Space-separated scopes. Defaults to `openid profile email`.                                                                                              |
-| `storage`           | `SupportedStorage`         | Custom storage adapter. Defaults to `localStorage`.                                                                                                      |
-| `storageKey`        | `string`                   | Prefix for the storage key. Final key is `${storageKey}-${clientId}`.                                                                                    |
-| `cookieOptions`     | `CookieOptions`            | When set, switches storage to the cookie adapter.                                                                                                        |
-| `sessionHintCookie` | `SessionHintCookieOptions` | Writes a cookie that says "signed in" so other subdomains can tell — see [Signed in on another subdomain](#signed-in-on-another-subdomain).              |
-| `lock`              | `LockFunc`                 | Custom locking primitive for concurrent refreshes.                                                                                                       |
-| `debug`             | `boolean`                  | Enables verbose logging.                                                                                                                                 |
+| Option              | Type                       | Description                                                                                                                                          |
+| ------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain`            | `string`                   | **Required.** Your Faable Auth tenant domain. The protocol is optional — `tenant.faableauth.com` and `https://tenant.faableauth.com` are equivalent. |
+| `clientId`          | `string`                   | **Required.** Application client ID.                                                                                                                 |
+| `redirectUri`       | `string`                   | Default callback URL. Falls back to `window.location.origin`.                                                                                        |
+| `scope`             | `string`                   | Space-separated scopes. Defaults to `openid profile email`.                                                                                          |
+| `storage`           | `SupportedStorage`         | Custom storage adapter. Defaults to `localStorage`.                                                                                                  |
+| `storageKey`        | `string`                   | Prefix for the storage key. Final key is `${storageKey}-${clientId}`.                                                                                |
+| `cookieOptions`     | `CookieOptions`            | When set, switches storage to the cookie adapter.                                                                                                    |
+| `sessionHintCookie` | `SessionHintCookieOptions` | Writes a cookie that says "signed in" so other subdomains can tell — see [Signed in on another subdomain](#signed-in-on-another-subdomain).          |
+| `lock`              | `LockFunc`                 | Custom locking primitive for concurrent refreshes.                                                                                                   |
+| `debug`             | `boolean`                  | Enables verbose logging.                                                                                                                             |
 
 ## Authentication flows
 
@@ -447,7 +447,7 @@ roles grant.
 
 ```ts
 const auth = createClient({
-  domain: 'https://my-tenant.auth.faable.link',
+  domain: 'https://my-tenant.faableauth.com',
   clientId: '…',
   audience: 'https://api.example.com',
   scope: 'openid profile email invites:read invites:write'
@@ -470,7 +470,7 @@ to someone signed in to `app.example.com`. Turn on the hint in the app:
 
 ```ts
 const auth = createClient({
-  domain: 'tenant.auth.faable.link',
+  domain: 'tenant.faableauth.com',
   clientId: 'your-client-id',
   sessionHintCookie: { domain: '.example.com' }
 })
@@ -584,7 +584,7 @@ import {
 } from '@faable/auth-js/react'
 
 const auth = createClient({
-  domain: '<your-tenant>.auth.faable.link',
+  domain: '<your-tenant>.faableauth.com',
   clientId: '<client_id>'
 })
 
@@ -675,7 +675,7 @@ refreshes on the server. Requires Node 20+ or the Edge runtime, and `next` 13+.
 import { createFaableAuth } from '@faable/auth-js/nextjs'
 
 export const faableAuth = createFaableAuth({
-  domain: process.env.FAABLE_AUTH_DOMAIN!, // your-tenant.auth.faable.link
+  domain: process.env.FAABLE_AUTH_DOMAIN!, // your-tenant.faableauth.com
   clientId: process.env.FAABLE_AUTH_CLIENT_ID!,
   clientSecret: process.env.FAABLE_AUTH_CLIENT_SECRET, // confidential clients only
   secret: process.env.FAABLE_AUTH_SECRET!, // ≥ 32 chars; encrypts the cookie

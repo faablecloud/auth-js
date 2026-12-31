@@ -7,7 +7,7 @@ import type { TokenResponse } from './types'
 
 export type JWKS = ReturnType<typeof createRemoteJWKSet>
 
-/** `https://tenant.auth.faable.link` from either the bare host or a URL. */
+/** `https://tenant.faableauth.com` from either the bare host or a URL. */
 export const issuerFromDomain = (domain: string): string => {
   const withScheme = /^https?:\/\//i.test(domain) ? domain : `https://${domain}`
   return withScheme.replace(/\/+$/, '')
