@@ -6,7 +6,7 @@
  * `FAABLE_AUTH_BASE_URL`); an explicit value wins.
  */
 export interface FaableAuthNextConfig {
-  /** Tenant host (`your-tenant.auth.faable.link`) or full URL. */
+  /** Tenant host (`your-tenant.faableauth.com`) or full URL. */
   domain?: string
   /** OAuth client id of this application. */
   clientId?: string
