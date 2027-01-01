@@ -182,6 +182,24 @@ const { data, error } = await auth.signInWithOtp({
 })
 ```
 
+The tenant can send the user to a page before letting them in, with an Action
+that redirects (a "complete your profile" form). In a browser `signInWithOtp`
+follows it: the page navigates away, the promise never resolves, and the login
+ends at `redirectTo` (your `redirectUri` by default) with a `?code=` the client
+exchanges on that load, as after a social login. That URL must be one of the
+application's callbacks. `returnTo` and `appState` work as in
+`signInWithOauthConnection`. To navigate yourself, pass
+`skipBrowserRedirect: true`:
+
+```ts
+const { error } = await auth.signInWithOtp({
+  username,
+  otp,
+  skipBrowserRedirect: true
+})
+if (isAuthInteractionRequiredError(error)) window.location.assign(error.url)
+```
+
 A sent code is remembered until it is spent, so the screen that asks for it can
 pick up where it was after a reload, from another tab, or when the in-app
 browser the login was opened in closed while the user read the email. Any

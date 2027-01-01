@@ -26,6 +26,11 @@ function freshState() {
     // limit) reaches the caller verbatim instead of being flattened into a
     // generic "session missing".
     tokenFailure: null,
+    // The next OTP grant is paused by an Action: `403 interaction_required`
+    // with an `interaction_url`, as auth answers a caller that sent
+    // redirect_uri + PKCE. Holds what /oauth/interaction needs.
+    interactionNext: false,
+    interactions: new Map(),
     // Every POST /oauth/link_ticket the SDK made: which bearer it sent and
     // which ticket came back. Lets the link spec prove the ticket in the
     // /authorize URL is the one minted for THIS session's access token.
@@ -97,6 +102,11 @@ export function createMockServer() {
   app.post('/__seed/token_failure', (req, res) => {
     const { status, body } = req.body
     state.tokenFailure = { status, body }
+    res.json({ ok: true })
+  })
+
+  app.post('/__seed/interaction', (_req, res) => {
+    state.interactionNext = true
     res.json({ ok: true })
   })
 
@@ -203,10 +213,41 @@ export function createMockServer() {
         return oauthError(res, 400, 'Invalid or expired OTP')
       }
       state.otps.delete(username)
+      if (state.interactionNext) {
+        state.interactionNext = false
+        const { redirect_uri, code_challenge } = req.body
+        const ticket = randomString('it_')
+        if (code_challenge) {
+          state.interactions.set(ticket, { redirect_uri, code_challenge })
+        }
+        return res.status(403).json({
+          error: 'interaction_required',
+          error_description: 'This login needs one more step in the browser.',
+          error_code: 'interaction_required',
+          ...(code_challenge
+            ? {
+                interaction_url: `${req.protocol}://${req.get('host')}/oauth/interaction?ticket=${ticket}`
+              }
+            : {})
+        })
+      }
       return res.json(issueSession({ sub: 'otp-user', email: username }))
     }
 
     oauthError(res, 400, 'unsupported_grant_type')
+  })
+
+  // The Action's page and /continue in one hop: straight back with a code.
+  app.get('/oauth/interaction', (req, res) => {
+    const pending = state.interactions.get(req.query.ticket)
+    if (!pending) return res.status(400).json({ message: 'invalid_state' })
+    state.interactions.delete(req.query.ticket)
+    const code = randomString('code_')
+    state.pkce.set(code, { code_challenge: pending.code_challenge })
+    const url = new URL(pending.redirect_uri)
+    url.searchParams.set('code', code)
+    url.searchParams.set('signup', 'true')
+    res.redirect(url.toString())
   })
 
   // Link-mode session bootstrap (arch/auth/link-mode-session-ticket.md):

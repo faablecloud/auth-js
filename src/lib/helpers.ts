@@ -110,6 +110,12 @@ export async function generatePKCEChallenge(
   return base64urlencode(hashed)
 }
 
+/** A verifier and its S256 challenge, not stored anywhere. */
+export async function createPKCEPair(impl?: PkceCrypto) {
+  const verifier = generatePKCEVerifier(impl)
+  return { verifier, challenge: await generatePKCEChallenge(verifier, impl) }
+}
+
 export async function getCodeChallengeAndMethod(
   storage: SupportedStorage,
   storageKey: string,
@@ -142,10 +148,10 @@ export async function getCodeChallengeAndMethod(
     crypto?: PkceCrypto
   } = {}
 ) {
-  const codeVerifier = generatePKCEVerifier(impl)
   // Before storing anything: without SHA-256 this throws, and a stored
   // verifier would replace the one of a login already in flight.
-  const codeChallenge = await generatePKCEChallenge(codeVerifier, impl)
+  const { verifier: codeVerifier, challenge: codeChallenge } =
+    await createPKCEPair(impl)
   await saveCodeVerifier(storage, `${storageKey}-code-verifier`, {
     verifier: codeVerifier,
     redirectType: isPasswordRecovery ? 'PASSWORD_RECOVERY' : undefined,
@@ -266,6 +272,22 @@ export function _mfaChallenge(
       ? body.error_description
       : undefined
   )
+}
+
+/**
+ * The URL a direct grant answers with when an Action sends the user to a page
+ * (`403 interaction_required` + `interaction_url`). `null` for anything else,
+ * a server that predates the URL included: its error goes the normal way.
+ */
+export function _interactionUrl(
+  response: JsonResponse<Partial<RawAuthResponse>>
+): string | null {
+  if (!response.error) return null
+  const body = (response.data ?? {}) as Record<string, unknown>
+  return body.error === 'interaction_required' &&
+    typeof body.interaction_url === 'string'
+    ? body.interaction_url
+    : null
 }
 
 export function _sessionResponse({
