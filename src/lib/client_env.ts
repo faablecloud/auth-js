@@ -1,3 +1,6 @@
+import { readInteraction, trackInteraction } from '@faable/challenge'
+import type { Interaction } from '@faable/challenge'
+
 /**
  * What the page reads of its own browser, sent as `client_env` with
  * `/dbconnections/signup` and `/passwordless/start` (auth arch §672, F0).
@@ -37,60 +40,16 @@ export type ClientEnv = {
 }
 
 /**
- * Counters only, never what was typed nor where: focus events on fields
- * (`f`), whether a key was pressed (`k`) or something pasted (`p`), and how
- * many pointer or touch moves there were (`m`; a script's click() makes one
- * or two, a person dozens). Only events the browser itself raised count.
+ * How the page is used before the send, as counters (`ix`). They are Faable
+ * Challenge's own (`@faable/challenge`, `interaction.ts`), so both products
+ * read a form the same way: focus events (`f`), a key (`k`), a paste (`p`),
+ * moves (`m`) and taps (`t`). Never what was typed nor where.
+ *
+ * The client calls `trackInteraction` when it is created in a browser; the
+ * counters go with the next signup or passwordless start.
  */
-export type Interaction = { f: number; k: boolean; p: boolean; m: number }
-
-const MAX_COUNT = 999
-/** Counters from less than this are not sent: a client created at the moment
- * of the send would say «no interaction» of a person who did interact. */
-export const MIN_TRACKED_MS = 2_000
-
-let tracking: { since: number; ix: Interaction } | null = null
-// Tests only: jsdom cannot raise a trusted event.
-let acceptUntrusted = false
-
-/**
- * Starts counting how the page is used (once per page). The client calls it
- * when it is created in a browser; the counters go with the next signup or
- * passwordless start as `client_env.ix`.
- */
-export const trackInteraction = (): void => {
-  if (tracking || !inPage() || typeof document.addEventListener !== 'function')
-    return
-  const ix: Interaction = { f: 0, k: false, p: false, m: 0 }
-  tracking = { since: Date.now(), ix }
-  const on = (type: string, fn: () => void) =>
-    document.addEventListener(
-      type,
-      ev => {
-        if (ev.isTrusted !== false || acceptUntrusted) fn()
-      },
-      { capture: true, passive: true }
-    )
-  on('focusin', () => (ix.f = Math.min(ix.f + 1, MAX_COUNT)))
-  on('keydown', () => (ix.k = true))
-  on('paste', () => (ix.p = true))
-  const move = () => (ix.m = Math.min(ix.m + 1, MAX_COUNT))
-  on('pointermove', move)
-  on('touchmove', move)
-}
-
-/** The counters so far, or `undefined` when they did not run long enough. */
-const readInteraction = (): Interaction | undefined =>
-  tracking && Date.now() - tracking.since >= MIN_TRACKED_MS
-    ? { ...tracking.ix }
-    : undefined
-
-/** For tests: forget the counters (the listeners already added stay, and
- * count into nothing). `untrusted` counts script-raised events too. */
-export const __resetInteraction = (untrusted = false) => {
-  tracking = null
-  acceptUntrusted = untrusted
-}
+export { trackInteraction }
+export type { Interaction }
 
 /**
  * A real page only. Node 21+ has a global `navigator` whose userAgent
