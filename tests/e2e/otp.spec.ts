@@ -211,3 +211,33 @@ test('a failed signInWithOtp returns a real AuthError', async ({
   expect(shape.hasMessage).toBe(true)
   expect(shape.name).toBe('AuthApiError')
 })
+
+// An Action that redirects ("complete your profile"): the grant answers with a
+// URL and the login finishes as a `?code=` callback on the app.
+test('signInWithOtp follows the page an Action sends the user to', async ({
+  page,
+  request
+}) => {
+  await request.post('/__seed/otp', {
+    data: { username: 'user@example.com', otp: '123456' }
+  })
+  await request.post('/__seed/interaction')
+
+  await page.evaluate(() => window.__faable.createClient())
+  const landed = page.waitForURL(/[?&]code=/)
+  await page.evaluate(() => {
+    void window.__client.signInWithOtp({
+      username: 'user@example.com',
+      otp: '123456',
+      redirectTo: `${window.location.origin}/?landing=1`
+    })
+  })
+  await landed
+  expect(new URL(page.url()).searchParams.get('landing')).toBe('1')
+
+  await page.waitForFunction(() => typeof window.__faable !== 'undefined')
+  await page.evaluate(() => window.__faable.createClient())
+  const session = await page.evaluate(() => window.__faable.getSession())
+  expect(session?.access_token).toMatch(/^at_/)
+  expect(new URL(page.url()).searchParams.has('code')).toBe(false)
+})

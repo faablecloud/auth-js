@@ -108,6 +108,15 @@ const signIn = async () => {
   return { error, session: data.session, url: h.loc.href }
 }
 
+// The PKCE challenge is a real SHA-256, which the fake clock does not drive:
+// moving it before the grant leaves would run no retry at all.
+const grantSent = () =>
+  vi.waitFor(() =>
+    expect(
+      h.fetch.mock.calls.some(([url]) => String(url).endsWith('/oauth/token'))
+    ).toBe(true)
+  )
+
 const CLEAN = 'https://app.example.com/area'
 
 beforeEach(() => {
@@ -193,6 +202,7 @@ describe('reading the user after the code exchange', () => {
     h.loc.href = 'https://app.example.com/login'
     const auth = await client()
     const done = auth.signInWithOtp({ username: 'a@example.com', otp: '123' })
+    await grantSent()
     await vi.advanceTimersByTimeAsync(60_000)
     const { data, error } = await done
 
@@ -206,6 +216,7 @@ describe('reading the user after the code exchange', () => {
     h.loc.href = 'https://app.example.com/login'
     const auth = await client()
     const done = auth.signInWithOtp({ username: 'a@example.com', otp: '123' })
+    await grantSent()
     await vi.advanceTimersByTimeAsync(60_000)
     const { data, error } = await done
 

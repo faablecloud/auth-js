@@ -47,6 +47,7 @@ export type ErrorCode =
   | 'mfa_verification_failed'
   | 'mfa_verification_rejected'
   | 'mfa_required'
+  | 'interaction_required'
   | 'insufficient_aal'
   | 'captcha_failed'
   | 'saml_provider_disabled'
@@ -199,6 +200,36 @@ export function isAuthMfaRequiredError(
   error: unknown
 ): error is AuthMfaRequiredError {
   return isAuthError(error) && error.name === 'AuthMfaRequiredError'
+}
+
+/**
+ * The tenant sends this user to a page before letting them in (an Action's
+ * `api.redirect.sendUserTo`, such as a "complete your profile" form), and the
+ * sign-in was called with `skipBrowserRedirect`: navigate to `url` yourself.
+ *
+ * The login ends at the `redirectTo` you passed with a `?code=`, which this
+ * client exchanges on that page load like any other callback. The URL works
+ * once and expires in a minute: navigate to it right away, in this browser.
+ */
+export class AuthInteractionRequiredError extends CustomAuthError {
+  /** Where to send the browser to finish the sign-in. */
+  url: string
+
+  constructor(url: string, message?: string) {
+    super(
+      message ?? 'This sign-in continues on another page',
+      'AuthInteractionRequiredError',
+      403,
+      'interaction_required'
+    )
+    this.url = url
+  }
+}
+
+export function isAuthInteractionRequiredError(
+  error: unknown
+): error is AuthInteractionRequiredError {
+  return isAuthError(error) && error.name === 'AuthInteractionRequiredError'
 }
 
 export class AuthImplicitGrantRedirectError extends CustomAuthError {

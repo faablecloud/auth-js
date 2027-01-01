@@ -12,6 +12,7 @@ import {
   AuthApiError,
   AuthError,
   AuthImplicitGrantRedirectError,
+  AuthInteractionRequiredError,
   AuthInvalidTokenResponseError,
   AuthLoginRequiredError,
   AuthPKCEGrantCodeExchangeError,
@@ -29,10 +30,12 @@ import { document, fetch, window } from './lib/globals'
 import {
   Deferred,
   RawAuthResponse,
+  _interactionUrl,
   _mfaChallenge,
   _sessionResponse,
   canUseS256,
   checkExpiresInTime,
+  createPKCEPair,
   getCodeChallengeAndMethod,
   isBrowser,
   retryable,
@@ -55,7 +58,7 @@ import {
   loadPendingPasswordless,
   savePendingPasswordless
 } from './lib/pending_passwordless'
-import { loadCodeVerifier } from './lib/pkce_storage'
+import { loadCodeVerifier, saveCodeVerifier } from './lib/pkce_storage'
 import { isValidSession } from './lib/session_helpers'
 import { clearSessionHint, saveSessionHint } from './lib/session_hint'
 import { cookieStorageAdapter } from './lib/storage/cookie-storage'
@@ -2136,6 +2139,16 @@ export class FaableAuthClient extends Base {
    * with `type: 'code'`. On success the new session is persisted to storage
    * and a `SIGNED_IN` event is broadcast.
    *
+   * The tenant can send the user to a page first (an Action that redirects,
+   * such as "complete your profile"). In a browser the client follows it: the
+   * page navigates, the promise never resolves, like
+   * {@link FaableAuthClient.signInWithOauthConnection}, and the login ends at
+   * `redirectTo` with a `?code=` this client exchanges when that page loads.
+   * `redirectTo` must be a registered callback of the application. Pass
+   * `skipBrowserRedirect: true` to get an {@link AuthInteractionRequiredError}
+   * with the `url` instead. Outside a browser that login fails with the code
+   * `interaction_required`.
+   *
    * @param data The user identifier and the OTP code they received.
    * @example
    * ```ts
@@ -2151,8 +2164,29 @@ export class FaableAuthClient extends Base {
     username: string
     otp: string
     audience?: string
+    /**
+     * Where the login ends if the tenant sends the user to a page first.
+     * Defaults to the client's `redirectUri`. Unused otherwise.
+     */
+    redirectTo?: string
+    /** Same as in `signInWithOauthConnection`; only used after such a page. */
+    returnTo?: string
+    /** Same as in `signInWithOauthConnection`; only used after such a page. */
+    appState?: unknown
+    /** Do not navigate: return an `AuthInteractionRequiredError` instead. */
+    skipBrowserRedirect?: boolean
   }): Promise<AuthResponse> {
     const audience = data.audience ?? this.audience
+    // What a login needs to come back from a page the tenant sends the user
+    // to. The verifier is only stored if that happens: written on every
+    // attempt, a mistyped code would replace the one of another login in
+    // flight. Without SHA-256 there is no PKCE, and nothing is offered.
+    const redirectUri =
+      data.redirectTo || this.redirectUri || window?.location?.origin
+    const pkce =
+      isBrowser() && redirectUri && canUseS256(this.pkceCrypto)
+        ? await createPKCEPair(this.pkceCrypto)
+        : undefined
     const rawResponse = await _post<Partial<RawAuthResponse>>(
       `${this.domainUrl}/oauth/token`,
       {
@@ -2160,10 +2194,39 @@ export class FaableAuthClient extends Base {
         grant_type: 'http://auth0.com/oauth/grant-type/passwordless/otp',
         username: data.username,
         otp: data.otp,
-        ...(audience ? { audience } : {})
+        ...(audience ? { audience } : {}),
+        ...(pkce
+          ? {
+              redirect_uri: redirectUri,
+              code_challenge: pkce.challenge,
+              code_challenge_method: 'S256'
+            }
+          : {})
       },
       { headers: deviceHeaders() }
     )
+
+    const interactionUrl = pkce && _interactionUrl(rawResponse)
+    if (interactionUrl) {
+      await saveCodeVerifier(this.storage, `${this.storageKey}-code-verifier`, {
+        verifier: pkce.verifier,
+        returnTo: data.returnTo,
+        appState: data.appState,
+        redirectUri
+      })
+      // The emailed code is spent; what is left happens on that page.
+      await this.clearPendingPasswordless()
+      await this._saveLoginAttempt({ method: 'otp' })
+      if (!data.skipBrowserRedirect) {
+        window?.location?.assign(interactionUrl)
+        // The navigation owns the page: see _handleConnectionSignIn.
+        await new Promise<never>(() => {})
+      }
+      return {
+        data: { user: null, session: null },
+        error: new AuthInteractionRequiredError(interactionUrl)
+      }
+    }
 
     // The tenant may require a second factor. This grant has no browser to
     // redirect, so the server answers 403 with a token to come back with —
